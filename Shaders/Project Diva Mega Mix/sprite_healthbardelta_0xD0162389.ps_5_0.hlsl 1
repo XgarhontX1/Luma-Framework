@@ -12,7 +12,6 @@ Texture2D<float4> g_overlay_dest_texture : register(t2);
 #define cmp -
 #include "./common1.hlsl"
 
-//TODO is this single use?
 void main(
   float4 v0 : SV_POSITION0,
   float4 v1 : COLOR0,
@@ -46,10 +45,8 @@ void main(
   r0.w = v1.w;
   o0.xyzw = r0.xyzw;
 
-#if CUSTOM_HUDBRIGHTNESS > 0
-  if (TonemapInfo::GetDrawnFinal(GS.TonemapInfo)  
-      && TonemapInfo::GetDrawnHPBarDelta(GS.TonemapInfo)) //OnDraw sets true as right before drawing this.
-    o0.xyz *= GS.HUDBrightnessHealthBarDelta;
-#endif
+  o0 = max(0, o0);
+  o0.w = min(o0.w, 1);
+  
   return;
 }

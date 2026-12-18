@@ -3,5 +3,46 @@
   <ItemGroup>
     <ClCompile Include="main.cpp" />
     <ClCompile Include="..\..\Core\unity_build.cpp" />
+    <ClCompile Include="$(LumaSafetyHookRoot)\src\allocator.cpp" />
+    <ClCompile Include="$(LumaSafetyHookRoot)\src\easy.cpp" />
+    <ClCompile Include="$(LumaSafetyHookRoot)\src\inline_hook.cpp" />
+    <ClCompile Include="$(LumaSafetyHookRoot)\src\mid_hook.cpp" />
+    <ClCompile Include="$(LumaSafetyHookRoot)\src\os.windows.cpp" />
+    <ClCompile Include="$(LumaSafetyHookRoot)\src\utility.cpp" />
+    <ClCompile Include="$(LumaSafetyHookRoot)\src\vmt_hook.cpp" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Decoder.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\DecoderData.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Disassembler.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Encoder.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\EncoderData.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Formatter.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\FormatterATT.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\FormatterBase.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\FormatterBuffer.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\FormatterIntel.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\MetaInfo.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Mnemonic.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Register.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Segment.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\SharedData.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\String.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Utils.c" />
+    <ClCompile Include="$(LumaZydisRoot)\src\Zydis.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\Allocator.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\ArgParse.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\Bitset.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\Format.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\List.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\String.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\Vector.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\Zycore.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\API\Memory.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\API\Process.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\API\Synchronization.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\API\Terminal.c" />
+    <ClCompile Include="$(LumaZydisRoot)\dependencies\zycore\src\API\Thread.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="$(LumaCoreRoot)\overlay\fonts.rc" />
   </ItemGroup>
 </Project>

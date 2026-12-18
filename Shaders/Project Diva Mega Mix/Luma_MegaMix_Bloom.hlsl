@@ -175,7 +175,8 @@ float4 bloom_downsample_and_prefilter(float4 pos, float2 texcoord, bool isPrefil
     const float luma = GetLuminance(csum);
     if (luma > 0) {
       // tint (to correct too much yellow compared to vanilla)
-      csum *= float3(0.955, 0.958, 1.00);
+      csum *= float3(0.956, 0.958, 1.022);
+      // csum *= float3(DVS1, DVS2, DVS3);
       csum *= luma * rcp(max(1e-6, GetLuminance(csum)));
 
       // fudge (to correct weight closer to vanilla)

@@ -58,7 +58,10 @@ void main(
   r0.xyz = r0.xyz * r0.www + r1.xyz; //scale bloom then add color 
 
   //bloom or not
-  // r0.xyz = min(float3(0.959999979,0.959999979,0.959999979), r0.xyz);
+  #if CUSTOM_SDR
+    r0.xyz = min(0.959999979, r0.xyz); // eww, but it deglows
+  #endif
+  r0.xyz /= 0.959999979; // new boost to 1
   r0.w = cmp(0 < v3.z);
   r0.xyz = r0.www ? r0.xyz : r1.xyz;
 
@@ -66,9 +69,9 @@ void main(
   colorUntonemapped = DecodeIntermediate(max(0, colorUntonemapped));
 
   //tonemapper (simple)
-  r0.xyz = /* saturate */(r0.xyz * g_tone_scale.xyz + g_tone_offset.xyz); //clamp with color grade
+  // r0.xyz = /* saturate */(r0.xyz * g_tone_scale.xyz + g_tone_offset.xyz); //clamp with color grade
 
-  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, true);
+  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, g_tone_scale, g_tone_offset, true);
 
   //fade
   {

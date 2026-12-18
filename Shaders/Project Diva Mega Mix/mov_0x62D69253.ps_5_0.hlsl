@@ -33,22 +33,10 @@ void main(
   r1.x = r0.w * 1.16400003 + r0.x;
   r1.z = r0.w * 1.16400003 + r0.z;
 
-  r1.xyz = saturate(r1.xyz);
-
-#if CUSTOM_UPSCALE_MOV > 0 && CYSTOM_TESTSDR == 0 && CUSTOM_SDR_1 == 0
-  if (TonemapInfo::GetDrawnFinal(GS.TonemapInfo)) {
-    r1.xyz = gamma_to_linear(r1.xyz, GCT_NONE, 2.2);
-    r1.xyz = PumboAutoHDR(r1.xyz, LumaSettings.PeakWhiteNits, LumaSettings.GamePaperWhiteNits, GS.UpscaleMovPumboPow);
-    r1.xyz = linear_to_gamma(r1.xyz, GCT_NONE, 2.2);
-  }
-#endif
-  
+  r1.xyz = max(0, r1.xyz);
   r0.xyz = v1.xyz * r1.xyz;
 
   r0.w = 1;
-
   o0 = r0;
-  o0.w = saturate(o0.w);
-  o0.xyz = max(o0.xyz, 0);
   return;
 }

@@ -45,7 +45,7 @@ void main(
   float3 colorUntonemapped, colorTonemapped;
   float colorUntonemappedMask;
 
-  //color, bloom (sample)
+  // color, bloom (sample)
   r0.xyzw = g_textures_0_.Sample(g_samplers_0__s, v1.xy).xyzw; //color
   #if CUSTOM_TESTBGSPRITES == 1
     r0 = 0;
@@ -58,12 +58,12 @@ void main(
     r1.xyz = 0;
   #endif
 
-  //sprites (complex)
+  // sprites (complex)
   r2.xyz = g_textures_6_.Sample(g_samplers_6__s, v1.xy).xyz; //sprites
   #if CUSTOM_TESTBGSPRITES == 2
     r2.xyz = 0;
   #endif
-  r2.xyz = saturate(r2.xyz);
+  r2.xyz = saturate(r2.xyz); // originally unorm tex, NaNs if > 1 from following stuff
 
   r3.xyz = float3(0.959999979,0.959999979,0.959999979) * r2.xyz;
   r1.w = dot(r3.xyz, float3(0.300000012,0.589999974,0.109999999));
@@ -106,17 +106,21 @@ void main(
   r1.w = cmp(0 >= r1.w); //only pos
 
   r2.w = min(1, r0.w); //mask calc
-  r3.z = 1 + -r2.w; 
+  r3.z = 1 + -r2.w;
 
   r4.x = cmp(r2.w >= 0);
-  r3.xyz = Tonemap_SaveSprites_UpgradeSpritesOnly(r3.xwy) * r3.zzz + r0.xyz; //(sprites composite)
+  r3.xyz = r3.xwy * r3.zzz + r0.xyz; //(sprites composite)
   r2.xyz = r4.xxx ? r3.xyz : r0.xyz; 
   r0.xyzw = r1.wwww ? r2.xyzw : r0.xyzw; //between idk and normal r0
 
-  //color + bloom (delayed composite)
+  // color + bloom (delayed composite)
   r1.w = cmp(0 < v3.z);
   r2.x = 0.479999989 * v3.x; //exposure
   r1.xyz = r1.xyz * r2.xxx + r0.xyz;
+  #if CUSTOM_SDR
+    r1.xyz = min(0.959999979, r1.xyz); // eww, but it deglows
+  #endif
+  r1.xyz /= 0.959999979; // new boost to 1
   r0.xyz = r1.www ? r1.xyz : r0.xyz;
 
   colorUntonemapped = r0.xyz;
@@ -137,7 +141,7 @@ void main(
 
   Tonemap_ResolveComplexWithExposure(r0.xyz, colorUntonemapped, v3);
 
-  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_);
+  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, g_tone_scale, g_tone_offset, false);
 
   //fade + out
   r1.x = cmp(0 < g_fade_color.w);

@@ -83,25 +83,20 @@ void main(
   #if CUSTOM_TESTBGSPRITES == 2
     r1.xyz = 0;
   #endif
-  r1.xyz = saturate(r1.xyz);
+  r1.xyz = saturate(r1.xyz); 
   r1.xyz = float3(0.959999979,0.959999979,0.959999979) * r1.xyz;
   r1.w = 0.479999989 * v3.x;
   r0.xyz = r1.www * r0.xyz;
   // r0.xyzw = min(float4(0.959999979,0.959999979,0.959999979,1), r0.xyzw);
   r1.w = 1 + -r0.w;
-  r0.xyz = Tonemap_SaveSprites_UpgradeSpritesOnly(r1.xyz) * r1.www + r0.xyz;
-  r0.xyz = /* saturate */(r0.xyz * g_tone_scale.xyz + g_tone_offset.xyz);
+  r0.xyz = r1.xyz * r1.www + r0.xyz;
+  // r0.xyz = /* saturate */(r0.xyz * g_tone_scale.xyz + g_tone_offset.xyz);
 
   //Tonemap
   float3 colorUntonemapped = r0.xyz;
   colorUntonemapped = DecodeIntermediate(max(0, colorUntonemapped));
 
-  #if CUSTOM_UPSCALE_TOON == 3
-    const bool isIVT = false;
-  #else 
-    const bool isIVT = true;
-  #endif
-  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, isIVT);
+  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, g_tone_scale, g_tone_offset, true);
 
   //fade + out
   r1.x = cmp(0 < g_fade_color.w);

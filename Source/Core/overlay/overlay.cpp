@@ -57,7 +57,7 @@ float font_size = 0.f;
 constexpr const char* PAPER_WHITE_CONFIG = "HDRBrightness";
 constexpr float MIN_PAPER_WHITE = 20.f;
 constexpr float MAX_PAPER_WHITE = 500.f;
-float paper_white = 203.f; // Nits
+float paper_white = 80.f; // Nits
 
 // The color space recorded on the swapchain (Special K's convention, as ReShade)
 std::optional<DXGI_COLOR_SPACE_TYPE> GetColorSpace(IDXGISwapChain* swapchain)

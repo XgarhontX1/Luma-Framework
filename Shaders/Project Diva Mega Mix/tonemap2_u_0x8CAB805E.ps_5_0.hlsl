@@ -58,7 +58,10 @@ void main(
   r1.w = cmp(0 < v3.z);
   r2.x = 0.479999989 * v3.x; //exposure?
   r1.xyz = r1.xyz * r2.xxx + r0.xyz;
-  //r1.xyz = min(0.959999979, r1.xyz); //eww
+  #if CUSTOM_SDR
+    r1.xyz = min(0.959999979, r1.xyz); // eww, but it deglows
+  #endif
+  r1.xyz /= 0.959999979; // new boost to 1
   r0.xyz = r1.www ? r1.xyz : r0.xyz;
   
   colorUntonemapped = r0.xyz;
@@ -79,7 +82,7 @@ void main(
 
   Tonemap_ResolveComplexWithExposure(r0.xyz, colorUntonemapped, v3);
 
-  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_);
+  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, g_tone_scale, g_tone_offset, false);
 
   //fade + out
   r1.x = cmp(0 < g_fade_color.w);

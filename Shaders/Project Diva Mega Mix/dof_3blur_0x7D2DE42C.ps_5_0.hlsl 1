@@ -1,3 +1,7 @@
+// This is for the sake of reference.
+// See Luma_MegaMix_DepthOfField.hlsl for implementation.
+
+// dof_f2_main_filter_x
 // ---- Created with 3Dmigoto v1.3.16 on Tue Sep 02 15:46:08 2025
 
 cbuffer PsCommon : register(b0)
@@ -7,129 +11,325 @@ cbuffer PsCommon : register(b0)
   float4 g_depth_params2 : packoffset(c2);
   float4 g_texcoord_offset_for_upsample : packoffset(c3);
   int4 g_dof_param : packoffset(c4);
+
+// g_depth_params 19.99983, 0.00017, 0.00, 0.00 (0 float4)
+// g_spread_scale 27193.05664, 9064.35254, 0.33333, 3.00 (16 float4)
+// g_depth_params2 3.76145, 1.59632, -0.01329, 2.26034 (32 float4)
+// g_texcoord_offset_for_upsample 0.00078, 0.00139, 0.00078, 0.00139 (48 float4)
+// g_dof_param 20, 8, 7, 8 (64 int4)
 }
 
+// that one disc pattern, dont know when first used, but Jiminez 2014 / CoD:AW for sure
+// https://www.desmos.com/calculator/cyn6ok0dor
 cbuffer Offset : register(b1)
 {
   float4 g_offsets[25] : packoffset(c0);
 }
+static const float4 g_offsets_static[25] = {
+  {-6.36396, -6.36396, -4.50, -7.79423     },
+  {-2.32937, -8.69333, 1.57361E-06, -9.00  },
+  {2.32938, -8.69333, 4.50, -7.79423       },
+  {6.36396, -6.36396, -7.79423, -4.50      },
+  {-4.24264, -4.24264, -2.2961, -5.54328   },
+  {1.04907E-06, -6.00, 2.2961, -5.54328    },
+  {4.24264, -4.24264, 7.79423, -4.50       },
+  {-8.69333, -2.32937, -5.54328, -2.2961   },
+  {-2.12132, -2.12132, 5.24537E-07, -3.00  },
+  {2.12132, -2.12132, 5.54328, -2.2961     },
+  {8.69333, -2.32937, -9.00, -7.86805E-07  },
+  {-6.00, -5.24537E-07, -3.00, -2.62268E-07},
+  {0.00, 0.00, 3.00, 0.00                  },
+  {6.00, 0.00, 9.00, 0.00                  },
+  {-8.69333, 2.32937, -5.54328, 2.2961     },
+  {-2.12132, 2.12132, -2.62268E-07, 3.00   },
+  {2.12132, 2.12132, 5.54328, 2.2961       },
+  {8.69333, 2.32937, -7.79423, 4.50        },
+  {-4.24264, 4.24264, -2.2961, 5.54328     },
+  {-5.24537E-07, 6.00, 2.2961, 5.54328     },
+  {4.24264, 4.24264, 7.79423, 4.50         },
+  {-6.36396, 6.36396, -4.50, 7.79423       },
+  {-2.32937, 8.69333, -7.86805E-07, 9.00   },
+  {2.32937, 8.69333, 4.50, 7.79423         },
+  {6.36396, 6.36396, 0.00, 0.00            },
+};
 
 SamplerState g_presort_sampler_s : register(s0);
 SamplerState g_color_sampler_s : register(s1);
 SamplerState g_tile_sampler_s : register(s2);
-Texture2D<float4> g_presort : register(t0);
-Texture2D<float4> g_color : register(t1);
-Texture2D<float4> g_tile : register(t2);
+Texture2D<float4> g_presort : register(t0); // 1/2 full res
+Texture2D<float4> g_color : register(t1); // 1/2 full res
+Texture2D<float4> g_tile : register(t2); // 192x108 (trash, superceded by Gather() below)
 
 
 // 3Dmigoto declarations
 #define cmp -
+// #include "./common1.hlsl"
+#include "./Includes/Common.hlsl"
 
+// a sample tap
+void SampleBlur(float2 texCoord, float2 scaledTexcoordOffset, out float3 weightedColor, out float colorWeight, out float3 areaWeightedColor, out float areaWeight) 
+{
+  float3 sampleColor = g_color.SampleLevel(g_color_sampler_s, texCoord, 0).xyz;
+  float3 presort = g_presort.SampleLevel(g_presort_sampler_s, texCoord, 0).xyz;
+
+  float blur = presort.x;
+  blur *= g_spread_scale.w;
+  blur = min(8, blur);
+
+  float scaledTexcoordOffsetLength = length(scaledTexcoordOffset);
+  float scaledTexcoordOffsetLengthAdjusted = blur * g_spread_scale.z -scaledTexcoordOffsetLength;
+  scaledTexcoordOffsetLengthAdjusted = saturate(1 + scaledTexcoordOffsetLengthAdjusted);
+
+  float spatialWeight = scaledTexcoordOffsetLength <= 1 // hard knee curve thing. ^4 is pretty much best
+    ? scaledTexcoordOffsetLengthAdjusted * scaledTexcoordOffsetLengthAdjusted * scaledTexcoordOffsetLengthAdjusted * scaledTexcoordOffsetLengthAdjusted
+    : scaledTexcoordOffsetLengthAdjusted;
+
+  colorWeight = spatialWeight * presort.y;
+  weightedColor = sampleColor * colorWeight;
+  areaWeight = spatialWeight * presort.z;
+  areaWeightedColor = sampleColor * areaWeight;
+}
 
 void main(
   float4 v0 : SV_POSITION0,
-  float4 v1 : TEXCOORD0,
+  float4 v1 : TEXCOORD0, // xy is center, zw is g_tile
   out float3 o0 : SV_Target0,
-  out float o1 : SV_Target1)
+  out float o1 : SV_Target1
+)
 {
   float4 r0,r1,r2,r3,r4,r5,r6,r7,r8;
   uint4 bitmask, uiDest;
   float4 fDest;
 
-  r0.x = g_tile.SampleLevel(g_tile_sampler_s, v1.zw, 0).y;
-  r0.y = (int)g_dof_param.z * (int)g_dof_param.z;
-  r0.z = (int)r0.y ^ 2;
-  r0.w = max((int)-r0.y, (int)r0.y);
-  r0.w = (uint)r0.w >> 1;
-  r1.x = -(int)r0.w;
-  r0.z = (int)r0.z & 0x80000000;
-  r0.z = r0.z ? r1.x : r0.w;
-  r0.w = 3 * g_spread_scale.w;
-  r1.x = min(8, r0.x);
-  r1.yzw = float3(0,0,0);
-  r2.xyzw = float4(0,0,0,0);
-  r3.xy = float2(0,0);
-  while (true) {
-    r3.z = cmp((int)r3.y >= (int)r0.z);
-    if (r3.z != 0) break;
-    r4.xyzw = g_offsets[r3.y].xyzw / r0.wwww;
-    r4.xyzw = r4.xyzw * r1.xxxx;
-    r5.xyzw = r4.xyzw * g_texcoord_offset_for_upsample.zwzw + v1.xyxy;
-    r6.xyz = g_color.SampleLevel(g_color_sampler_s, r5.xy, 0).xyz;
-    r7.xyz = g_presort.SampleLevel(g_presort_sampler_s, r5.xy, 0).xyz;
-    r3.z = g_spread_scale.w * r7.x;
-    r3.z = min(8, r3.z);
-    r4.xyzw = g_spread_scale.zzzz * r4.xyzw;
-    r3.w = dot(r4.xy, r4.xy);
-    r3.w = sqrt(r3.w);
-    r3.z = r3.z * g_spread_scale.z + -r3.w;
-    r3.z = saturate(1 + r3.z);
-    r3.w = cmp(1 >= r3.w);
-    r4.x = r3.z * r3.z;
-    r4.x = r4.x * r4.x;
-    r3.z = r3.w ? r4.x : r3.z;
-    r4.xy = r3.zz * r7.yz;
-    r8.xyz = r6.xyz * r4.xxx + r1.yzw;
-    r3.w = r3.z * r7.y + r2.w;
-    r6.xyz = r6.xyz * r4.yyy + r2.xyz;
-    r3.z = r3.z * r7.z + r3.x;
-    r7.xyz = g_color.SampleLevel(g_color_sampler_s, r5.zw, 0).xyz;
-    r5.xyz = g_presort.SampleLevel(g_presort_sampler_s, r5.zw, 0).xyz;
-    r4.x = g_spread_scale.w * r5.x;
-    r4.x = min(8, r4.x);
-    r4.y = dot(r4.zw, r4.zw);
-    r4.y = sqrt(r4.y);
-    r4.x = r4.x * g_spread_scale.z + -r4.y;
-    r4.x = saturate(1 + r4.x);
-    r4.y = cmp(1 >= r4.y);
-    r4.z = r4.x * r4.x;
-    r4.z = r4.z * r4.z;
-    r4.x = r4.y ? r4.z : r4.x;
-    r4.yz = r4.xx * r5.yz;
-    r1.yzw = r7.xyz * r4.yyy + r8.xyz;
-    r2.w = r4.x * r5.y + r3.w;
-    r2.xyz = r7.xyz * r4.zzz + r6.xyz;
-    r3.x = r4.x * r5.z + r3.z;
-    r3.y = (int)r3.y + 1;
+  // verify g_offsets is always the same
+#if DEVELOPMENT
+  bool verifyA = abs(g_offsets[0].x - -6.36396) < 1e-6;
+  bool verifyB = abs(g_offsets[5].x - 1.04907E-06) < 1e-6;
+  bool verifyC = abs(g_offsets[24].x - 6.36396) < 1e-6;
+  bool verifyD = abs(g_offsets[24].z - 0.00) < 1e-6;
+  if (!verifyA || !verifyB || !verifyC || !verifyD) 
+  {
+    o0 = float3(1,0,0);
+    o1 = 1;
+    return;
   }
-  r3.y = (int)r0.y & 1;
-  if (r3.y != 0) {
-    r0.zw = g_offsets[r0.z].xy / r0.ww;
-    r0.zw = r0.zw * r1.xx;
-    r3.yz = r0.zw * g_texcoord_offset_for_upsample.zw + v1.xy;
-    r4.xyz = g_color.SampleLevel(g_color_sampler_s, r3.yz, 0).xyz;
-    r3.yzw = g_presort.SampleLevel(g_presort_sampler_s, r3.yz, 0).xyz;
-    r1.x = g_spread_scale.w * r3.y;
-    r1.x = min(8, r1.x);
-    r0.zw = g_spread_scale.zz * r0.zw;
-    r0.z = dot(r0.zw, r0.zw);
-    r0.z = sqrt(r0.z);
-    r0.w = r1.x * g_spread_scale.z + -r0.z;
-    r0.w = saturate(1 + r0.w);
-    r0.z = cmp(1 >= r0.z);
-    r1.x = r0.w * r0.w;
-    r1.x = r1.x * r1.x;
-    r0.z = r0.z ? r1.x : r0.w;
-    r5.xy = r0.zz * r3.zw;
-    r1.yzw = r4.xyz * r5.xxx + r1.yzw;
-    r2.w = r0.z * r3.z + r2.w;
-    r2.xyz = r4.xyz * r5.yyy + r2.xyz;
-    r3.x = r0.z * r3.w + r3.x;
+#endif
+
+//   // sample tile
+//   // r0.x = g_tile.SampleLevel(g_tile_sampler_s, v1.zw, 0).y; // max biased blur factor
+//   {
+//     float4 gather = g_presort.GatherGreen(g_tile_sampler_s, v1.xy); // big improve, mask is accurate to the pix & skips 2 tiling ps!!!
+//     r0.x = max(max(gather.x, gather.y), max(gather.z, gather.w));
+//     // o0 = r0.x; return;
+//   }
+//   
+//   // g_dof_param.z (compiler optimized: g_dof_param.z * g_dof_param.z) / 2)
+//   // r0.y = (int)g_dof_param.z * (int)g_dof_param.z; // 7*7=49
+//   // r0.z = (int)r0.y ^ 2;
+//   // r0.w = max((int)-r0.y, (int)r0.y);
+//   // r0.w = (uint)r0.w >> 1;
+//   // r1.x = -(int)r0.w;
+//   // r0.z = (int)r0.z & 0x80000000;
+//   // r0.z = r0.z ? r1.x : r0.w;
+//   r0.y = (uint)g_dof_param.z * (uint)g_dof_param.z; // 49
+//   r0.z = (uint)r0.y / 2u; // 24.5
+// 
+//   // g_spread_scale
+//   r0.w = 3 * g_spread_scale.w; // TODO: why * 3?
+// 
+//   r1.x = min(8, r0.x);
+//   r1.yzw = 0; 
+//   r2.xyzw = 0;
+//   r3.xy = 0;
+//   while (true) { // 24 * 2 // TODO: add 2nd ps where samples are within inner disc ring
+//     if (cmp((int)r3.y >= (int)r0.z) != 0) break;
+// 
+//     float3 weightedColor, areaWeightedColor;
+//     float colorWeight, areaWeight;
+// 
+//     // texcoord + offset
+//     r4.xyzw = g_offsets_static[r3.y].xyzw / r0.wwww;
+//     r4.xyzw = r4.xyzw * r1.xxxx;
+//     r5.xyzw = r4.xyzw * g_texcoord_offset_for_upsample.zwzw + v1.xyxy;
+//     r4.xyzw = g_spread_scale.zzzz * r4.xyzw;
+// 
+//     // tap
+//     // TODO: discard samples with depth is greater than center depth (use g_presort.x), else there's haloing/outline
+//     // r6.xyz = g_color.SampleLevel(g_color_sampler_s, r5.xy, 0).xyz; // linear color at offset
+//     // r7.xyz = g_presort.SampleLevel(g_presort_sampler_s, r5.xy, 0).xyz; // x: raw blur factor * g_spread_scale.z, z: blur factor precompute incomplete radius
+//     // r3.z = g_spread_scale.w * r7.x; // settings fudge scale
+//     // r3.z = min(8, r3.z);
+//     // r3.w = dot(r4.xy, r4.xy);
+//     // r3.w = sqrt(r3.w);
+//     // r3.z = r3.z * g_spread_scale.z + -r3.w;
+//     // r3.z = saturate(1 + r3.z);
+//     // r3.w = cmp(1 >= r3.w);
+//     // r4.x = r3.z * r3.z;
+//     // r4.x = r4.x * r4.x;
+//     // r3.z = r3.w ? r4.x : r3.z;
+//     // r4.xy = r3.zz * r7.yz;
+//     // r8.xyz = r6.xyz * r4.xxx + r1.yzw;
+//     // r3.w = r3.z * r7.y + r2.w;
+//     // r6.xyz = r6.xyz * r4.yyy + r2.xyz;
+//     // r3.z = r3.z * r7.z + r3.x;
+// 
+//     // tap
+//     // r7.xyz = g_color.SampleLevel(g_color_sampler_s, r5.zw, 0).xyz;
+//     // r5.xyz = g_presort.SampleLevel(g_presort_sampler_s, r5.zw, 0).xyz;
+//     // r4.x = g_spread_scale.w * r5.x;
+//     // r4.x = min(8, r4.x);
+//     // r4.y = dot(r4.zw, r4.zw);
+//     // r4.y = sqrt(r4.y);
+//     // r4.x = r4.x * g_spread_scale.z + -r4.y;
+//     // r4.x = saturate(1 + r4.x);
+//     // r4.y = cmp(1 >= r4.y);
+//     // r4.z = r4.x * r4.x;
+//     // r4.z = r4.z * r4.z;
+//     // r4.x = r4.y ? r4.z : r4.x;
+//     // r4.yz = r4.xx * r5.yz;
+//     // r1.yzw = r7.xyz * r4.yyy + r8.xyz;
+//     // r2.w = r4.x * r5.y + r3.w;
+//     // r2.xyz = r7.xyz * r4.zzz + r6.xyz;
+//     // r3.x = r4.x * r5.z + r3.z;
+// 
+//     SampleBlur(r5.xy, r4.xy, weightedColor, colorWeight, areaWeightedColor, areaWeight);
+//     r1.yzw += weightedColor;
+//     r2.w += colorWeight;
+//     r2.xyz += areaWeightedColor;
+//     r3.x += areaWeight;
+// 
+//     SampleBlur(r5.zw, r4.zw, weightedColor, colorWeight, areaWeightedColor, areaWeight);
+//     r1.yzw += weightedColor;
+//     r2.w += colorWeight;
+//     r2.xyz += areaWeightedColor;
+//     r3.x += areaWeight;
+// 
+//     r3.y = (int)r3.y + 1;
+//   }
+// 
+//   if ((int)r0.y & 1 != 0) { // so goofy, this is the 0.5 of 24.5
+//     r0.zw = g_offsets_static[r0.z].xy / r0.ww;
+//     r0.zw = r0.zw * r1.xx;
+//     r3.yz = r0.zw * g_texcoord_offset_for_upsample.zw + v1.xy;
+//     r0.zw = g_spread_scale.zz * r0.zw;
+// 
+//     // r4.xyz = g_color.SampleLevel(g_color_sampler_s, r3.yz, 0).xyz;
+//     // r3.yzw = g_presort.SampleLevel(g_presort_sampler_s, r3.yz, 0).xyz;
+//     // r1.x = g_spread_scale.w * r3.y;
+//     // r1.x = min(8, r1.x);
+//     // r0.z = dot(r0.zw, r0.zw);
+//     // r0.z = sqrt(r0.z);
+//     // r0.w = r1.x * g_spread_scale.z + -r0.z;
+//     // r0.w = saturate(1 + r0.w);
+//     // r0.z = cmp(1 >= r0.z);
+//     // r1.x = r0.w * r0.w;
+//     // r1.x = r1.x * r1.x;
+//     // r0.z = r0.z ? r1.x : r0.w;
+//     // r5.xy = r0.zz * r3.zw;
+//     // r1.yzw = r4.xyz * r5.xxx + r1.yzw;
+//     // r2.w = r0.z * r3.z + r2.w;
+//     // r2.xyz = r4.xyz * r5.yyy + r2.xyz;
+//     // r3.x = r0.z * r3.w + r3.x;
+//     float3 weightedColor, areaWeightedColor;
+//     float colorWeight, areaWeight;
+//     SampleBlur(r3.yz, r0.zw, weightedColor, colorWeight, areaWeightedColor, areaWeight);
+//     r1.yzw += weightedColor;
+//     r2.w += colorWeight;
+//     r2.xyz += areaWeightedColor;
+//     r3.x += areaWeight;
+//   }
+// 
+//   // g_dof_param.z something
+//   r0.y = (uint)r0.y; // 49
+//   r0.y = 1 / r0.y; // 1/49
+//   r0.y = r0.y + r0.y; // 0.04081632653
+// 
+//   // calculate surface area? CoC stuff
+//   r0.x = r0.x * r0.x; // blurFactorPrecomp ^ 2
+//   r0.x = max(0.5, r0.x); // blurFactorPrecomp > 0.5
+//   r0.x = r0.y * r0.x; // blurFactorPrecomp * 0.04081632653
+//   r0.x = r3.x * r0.x; // areaWeight * blurFactorPrecomp * 0.04081632653
+//   r0.x = saturate(3.14159274 * r0.x); 
+// 
+//   r0.y = max(9.99999975e-005, r2.w); // safe colorWeight
+//   r0.yzw = r1.yzw / r0.yyy; // weightedColor / colorWeight
+// 
+//   r1.x = max(9.99999975e-005, r3.x); // areaWeight
+//   r1.xyz = r2.xyz / r1.xxx; // areaWeightedColor / areaWeight
+//   
+//   r1.xyz = r1.xyz + -r0.yzw; // diff areaWeightedColor/areaWeight & weightedColor/colorWeight
+//   o0.xyz = r0.xxx * r1.xyz + r0.yzw; // sufraceArea(?) * diff areaWeightedColor/areaWeight & weightedColor/colorWeight + weightedColor/colorWeight
+// 
+//   o1.x = r0.x; // surfaceArea(?)
+
+  // setup
+  float blurFactorPrecomp;
+  {
+    #if 0
+      blurFactorPrecomp = g_tile.SampleLevel(g_tile_sampler_s, v1.zw, 0).y; // low resolution max biased blur factor
+    #else
+      float4 gather = g_presort.GatherGreen(g_tile_sampler_s, v1.xy); // big improve, mask is accurate to the pix & skips 2 tiling ps!!!
+      blurFactorPrecomp = max(max(gather.x, gather.y), max(gather.z, gather.w));
+    #endif
   }
-  r0.y = (int)r0.y;
-  r0.y = 1 / r0.y;
-  r0.y = r0.y + r0.y;
-  r0.x = r0.x * r0.x;
-  r0.x = max(0.5, r0.x);
-  r0.x = r0.y * r0.x;
-  r0.x = r3.x * r0.x;
-  r0.x = saturate(3.14159274 * r0.x);
-  r0.y = max(9.99999975e-005, r2.w);
-  r0.yzw = r1.yzw / r0.yyy;
-  r1.x = max(9.99999975e-005, r3.x);
-  r1.xyz = r2.xyz / r1.xxx;
-  r1.xyz = r1.xyz + -r0.yzw;
-  o0.xyz = r0.xxx * r1.xyz + r0.yzw;
-  o1.x = r0.x;
+
+  uint stepCount = 49u /* (uint)g_dof_param.z * (uint)g_dof_param.z */; // 49
+  uint stepCountHalf = stepCount / 2; // 24
+
+  float spreadScaleEffective = 3 * g_spread_scale.w;
+  float texcoordBlurFactorMultiplier = min(8, blurFactorPrecomp);
+
+  float3 weightedColor = 0, areaWeightedColor = 0;
+  float colorWeight = 0, areaWeight = 0;
+  float3 weightedColorOut, areaWeightedColorOut; float colorWeightOut, areaWeightOut;
+
+  // even pairs
+  [unroll] for (uint i = 0; i < stepCountHalf; i++)
+  {
+    float2 texcoordOffset0 = (g_offsets_static[i].xy / spreadScaleEffective) * texcoordBlurFactorMultiplier;
+    float2 texcoordOffset0Curr = texcoordOffset0 * g_texcoord_offset_for_upsample.zw + v1.xy;
+    float2 texcoordOffset0Scaled = texcoordOffset0 * g_spread_scale.z;
+    SampleBlur(texcoordOffset0Curr, texcoordOffset0Scaled, weightedColorOut, colorWeightOut, areaWeightedColorOut, areaWeightOut);
+    weightedColor += weightedColorOut; colorWeight += colorWeightOut; areaWeightedColor += areaWeightedColorOut; areaWeight += areaWeightOut;
+
+    float2 texcoordOffset1 = (g_offsets_static[i].zw / spreadScaleEffective) * texcoordBlurFactorMultiplier;
+    float2 texcoordOffset1Curr = texcoordOffset1 * g_texcoord_offset_for_upsample.zw + v1.xy;
+    float2 texcoordOffset1Scaled = texcoordOffset1 * g_spread_scale.z;
+    SampleBlur(texcoordOffset1Curr, texcoordOffset1Scaled, weightedColorOut, colorWeightOut, areaWeightedColorOut, areaWeightOut);
+    weightedColor += weightedColorOut; colorWeight += colorWeightOut; areaWeightedColor += areaWeightedColorOut; areaWeight += areaWeightOut;
+  }
+
+  // odd
+  if (stepCount % 2 != 0) 
+  {
+    float2 texcoordOffset0 = (g_offsets_static[stepCountHalf].xy / spreadScaleEffective) * texcoordBlurFactorMultiplier;
+    float2 texcoordOffset0Curr = texcoordOffset0 * g_texcoord_offset_for_upsample.zw + v1.xy;
+    float2 texcoordOffset0Scaled = texcoordOffset0 * g_spread_scale.z;
+    SampleBlur(texcoordOffset0Curr, texcoordOffset0Scaled, weightedColorOut, colorWeightOut, areaWeightedColorOut, areaWeightOut);
+    weightedColor += weightedColorOut; colorWeight += colorWeightOut; areaWeightedColor += areaWeightedColorOut; areaWeight += areaWeightOut;
+  }
+
+  // stepCountInv
+  float stepCountInv = rcp(stepCount);
+  stepCountInv += stepCountInv;
+
+  // calculate surface area? CoC stuff
+  blurFactorPrecomp *= blurFactorPrecomp;
+  blurFactorPrecomp = max(blurFactorPrecomp, 0.5);
+  blurFactorPrecomp = saturate(stepCountInv * areaWeight * blurFactorPrecomp * 3.14159274);
+
+  // normalize
+  colorWeight = max(colorWeight, 1e-4);
+  areaWeight = max(areaWeight, 1e-4);
+  weightedColor /= colorWeight;
+  areaWeightedColor /= areaWeight;
+
+  // output
+  float3 colorWeightedDiff = areaWeightedColor - weightedColor;
+  o0.xyz = blurFactorPrecomp * colorWeightedDiff + weightedColor;
+  o0.xyz = pow(abs(o0.xyz), 1.0 / 2.2); // gamma encode (NEW, since non linear blending should be better)
+  
+  o1 = blurFactorPrecomp; // alpha blending
+
   return;
 }

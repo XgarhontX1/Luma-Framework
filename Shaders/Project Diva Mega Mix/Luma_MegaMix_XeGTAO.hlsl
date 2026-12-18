@@ -12,6 +12,11 @@
 /////////////
 // Defines //
 /////////////
+#if XEGTAO_VB == 1
+    #define VISIBILITY_BITMASK 1 // garamond13 hype
+#endif
+#define SECTOR_COUNT 32u
+#define THICKNESS 0.2
 
 #if XEGTAO_SLICECOUNT == 0
     #define SLICE_COUNT 3.0
@@ -38,7 +43,11 @@
 #else
     #define STEPS_PER_SLICE 3.0
 #endif
-// #define FINAL_VALUE_POWER 0.9 // Default 2.2
+#if VISIBILITY_BITMASK == 0
+    #define FINAL_VALUE_POWER 0.826 // Default 2.2
+#else
+    #define FINAL_VALUE_POWER 1.326
+#endif
 
 #if XEGTAO_HALFRES == 1 
     #define DEPTH_MIP_SAMPLING_MINIMUM_LEVEL 0
@@ -47,7 +56,12 @@
     #define DEPTH_MIP_SAMPLING_MINIMUM_LEVEL 0
     #define DEPTH_MIP_SAMPLING_NORMALSSMOOTH 0
 #endif
-#define DEPTH_MIP_SAMPLING_OFFSET 3.3 // Default 3.3
+
+#if XEGTAO_CHARACTERSONLY
+    #define DEPTH_MIP_SAMPLING_OFFSET 4.3
+#else
+    #define DEPTH_MIP_SAMPLING_OFFSET 3.3
+#endif
 
 #define EFFECT_RADIUS 0.078 // Default 0.5 // TODO: why the helly is this so low?
 #define RADIUS_MULTIPLIER 1.516 // Default 1.457
@@ -66,13 +80,13 @@
 #define XE_GTAO_PI_OVER_360 0.00872664625997
 #define XE_GTAO_PI_HALF 1.5707963267948966192313216916398
 
-#define XE_GTAO_DEPTH_MIP_LEVELS 5.0
+#define XE_GTAO_DEPTH_MIP_LEVELS 4.0 // max index
 // #define XE_GTAO_OCCLUSION_TERM_SCALE 1.0
 
 #if XEGTAO_THREADS_NORMALSGEN == 0
     #define XEGTAO_THREADS_NORMALSGEN_X 8
     #define XEGTAO_THREADS_NORMALSGEN_Y 8
-#elif XEGTAO_THREADS_NORMALSGEN == 1
+#elif XEGTAO_THREADS_NORMALSGEN == 1 // unused
     #define XEGTAO_THREADS_NORMALSGEN_X 16
     #define XEGTAO_THREADS_NORMALSGEN_Y 16
 #endif
@@ -80,7 +94,7 @@
 #if XEGTAO_THREADS_NORMALSSMOOTH == 0
     #define XEGTAO_THREADS_NORMALSSMOOTH_X 8
     #define XEGTAO_THREADS_NORMALSSMOOTH_Y 8
-#elif XEGTAO_THREADS_NORMALSSMOOTH == 1
+#elif XEGTAO_THREADS_NORMALSSMOOTH == 1 // unused
     #define XEGTAO_THREADS_NORMALSSMOOTH_X 16
     #define XEGTAO_THREADS_NORMALSSMOOTH_Y 16
 #endif
@@ -96,9 +110,21 @@
 #if XEGTAO_THREADS_DENOISE == 0
     #define XEGTAO_THREADS_DENOISE_X 8
     #define XEGTAO_THREADS_DENOISE_Y 8
-#elif XEGTAO_THREADS_DENOISE == 1
+#elif XEGTAO_THREADS_DENOISE == 1 // unused
     #define XEGTAO_THREADS_DENOISE_X 16
     #define XEGTAO_THREADS_DENOISE_Y 16
+#endif
+
+#if CUSTOM_MSAA == 1 // 2x
+    #define MSAA_COUNT 2
+#elif CUSTOM_MSAA == 2 // 4x
+    #define MSAA_COUNT 4
+#elif CUSTOM_MSAA == 3 // 8x
+    #define MSAA_COUNT 8
+#elif CUSTOM_MSAA == 4 // 16x
+    #define MSAA_COUNT 16
+#else
+    #define MSAA_COUNT 0
 #endif
 
 struct GTAOConstants
@@ -156,6 +182,7 @@ cbuffer Scene : register(b1)
   float4 g_fog_bump_params : packoffset(c40);
   float4 g_fog_state_params : packoffset(c41); 
     // 0.9, -1.1, 26.2, 0.03663
+    // 0.04, 10, 65, 0.0181818
     // linear fog: amount?, negative start offset, far distance, rcp(far distance - negative start offset)
   float4 g_normal_tangent_transforms[3] : packoffset(c42);
   float4 g_esm_param : packoffset(c45);
@@ -175,6 +202,22 @@ cbuffer Scene : register(b1)
   float4 g_foward_z_projection_row2 : packoffset(c77);
 }
 
+cbuffer CoolCB : register(b0)
+{
+    float2 SizeBase;
+    float2 SizeBaseInv;
+
+    float2 SizeHalf;
+    float2 SizeHalfInv;
+
+    float2 NDCToViewMul;
+    float2 NDCToViewAdd;
+
+    float2 NDCToViewMul_x_PixelSize;
+    float  DepthNearInv;
+    float  DepthFarInv;
+}
+
 SamplerState s0 : register(s0); //point 
 SamplerState s1 : register(s1); //linear
 Texture2D<float4> t0 : register(t0); 
@@ -182,7 +225,7 @@ Texture2D<float4> t1 : register(t1);
 Texture2D<float4> t2 : register(t2);
 Texture2D<float4> t3 : register(t3);
 Texture2D<float4> t4 : register(t4);
-Texture2D<float>  finalpass_origdepth : register(t2);
+Texture2D<float>  finalpass_origdepth : register(t1);
 
 RWTexture2D<float> out_working_depth_32   : register(u0);
 RWTexture2D<float> out_working_depth_mip0 : register(u1);
@@ -206,56 +249,69 @@ float3 NormalsDenormalize(float3 x) { return x * 2.f - 1.f; }
 float3 NormalsNormalize(float3 x) { return (x * 0.5f + 0.5f) * 32768.f; }
 float3 NormalsDenormalize(float3 x) { return (x / 32768.f) * 2.f - 1.f; }
 #elif XEGTAO_UNORM_NORMALS == 3
-float3 NormalsNormalize(float3 x) { x = x * 0.5f + 0.5f; return sqrt(x); }
-float3 NormalsDenormalize(float3 x) { x *= x; return x * 2.f - 1.f; }
+float3 NormalsNormalize(float3 x) { x = x * 0.5f + 0.5f; return /* sqrt */(x); }
+float3 NormalsDenormalize(float3 x) { /* x *= x; */ return x * 2.f - 1.f; }
 #endif
 
 bool IsEvenFrame() { return LumaSettings.FrameIndex % 2 == 0; }
 
+// TODO: deprecated, del
 void GetViewport(Texture2D viewportTexture, out float2 viewportSize, out float2 viewportSizeInv, bool isHalf = true) 
 {
-#if XEGTAO_MANUALSIZE == 1
-    uint w, h;
-    viewportTexture.GetDimensions(w, h);
-    viewportSize = float2(w, h);
-    viewportSizeInv = 1.0 / viewportSize;
-#else
-    if (!isHalf) {
-        viewportSize = LumaSettings.SwapchainSize;
-        viewportSizeInv = LumaSettings.SwapchainInvSize;
-    } else {
-        viewportSize = LumaSettings.SwapchainSize * 2.f;
-        viewportSizeInv = LumaSettings.SwapchainInvSize * 2.f;
+// #if XEGTAO_MANUALSIZE == 1
+//     uint w, h;
+//     viewportTexture.GetDimensions(w, h);
+//     viewportSize = float2(w, h);
+//     viewportSizeInv = 1.0 / viewportSize;
+// #else
+//     if (!isHalf) {
+//         viewportSize = LumaSettings.SwapchainSize;
+//         viewportSizeInv = LumaSettings.SwapchainInvSize;
+//     } else {
+//         viewportSize = LumaSettings.SwapchainSize * 2.f;
+//         viewportSizeInv = LumaSettings.SwapchainInvSize * 2.f;
+//     }
+// #endif
+    viewportSize = LumaSettings.RenderSize;
+    viewportSizeInv = LumaSettings.RenderInvSize;
+    if (isHalf) {
+        viewportSize /= 2.f;
+        viewportSizeInv *= 2.f;
     }
-#endif
 }
 
 GTAOConstants GetNDCToView(GTAOConstants c)
 {
 #if 0
-    // NDC to View (test)
-    float tanHalfFOV = tan(30 * XE_GTAO_PI_OVER_360);
+    // by FOV
+    float fov = 32;
+    float tanFOV = tan(fov * XE_GTAO_PI_OVER_360);
     float aspect = c.ViewportSize.x / c.ViewportSize.y;
-    c.NDCToViewMul = float2(2.0, -2.0) * float2(aspect * tanHalfFOV, tanHalfFOV);
-    c.NDCToViewAdd = float2(-1.0, 1.0) * float2(aspect * tanHalfFOV, tanHalfFOV);
+    c.NDCToViewMul = float2(2.0, -2.0) * float2(aspect * tanFOV, tanFOV);
+    c.NDCToViewAdd = float2(-1.0, 1.0) * float2(aspect * tanFOV, tanFOV);
     c.NDCToViewMul_x_PixelSize = c.NDCToViewMul * c.ViewportPixelSize;
-#else
-    // NDC to View
+#elif 0
+    // By projection and view matrices
     float Pxx = dot(g_projection_view[0].xyz, g_view[0].xyz);
     float Pyy = dot(g_projection_view[1].xyz, g_view[1].xyz);
-    float tanHalfFovX = 1.0 / Pxx;
-    float tanHalfFovY = 1.0 / Pyy;
-    c.NDCToViewMul = float2(2.0, -2.0) * float2(tanHalfFovX, tanHalfFovY);
-    c.NDCToViewAdd = float2(-1.0, 1.0) * float2(tanHalfFovX, tanHalfFovY);
+    float tanFOVX = 1.0 / Pxx;
+    float tanFOVY = 1.0 / Pyy;
+    c.NDCToViewMul = float2(2.0, -2.0) * float2(tanFOVX, tanFOVY);
+    c.NDCToViewAdd = float2(-1.0, 1.0) * float2(tanFOVX, tanFOVY);
     c.NDCToViewMul_x_PixelSize = c.NDCToViewMul * c.ViewportPixelSize;
+#elif 1
+    // CPU calculated by using FOV
+    c.NDCToViewMul = NDCToViewMul;
+    c.NDCToViewAdd = NDCToViewAdd;
+    c.NDCToViewMul_x_PixelSize = NDCToViewMul_x_PixelSize;
 #endif
 
     return c;
 }
 
-float InverseLerpFallback0(float a, float b, float value)
+float InverseLerpFog(float a, float b, float value)
 {
-  if (a == b) return 0.0;
+  if (/* a == b && */ b <= a) return 0.0;
   return (value - a) / (b - a);
 }
 
@@ -273,24 +329,7 @@ float XeGTAO_ClampDepth(float depth)
 
 float XeGTAO_ScreenSpaceToViewSpaceDepth(float x)
 {
-    // x = DVS4 / x;
-    // x = 0.1 / x;
-    // x = 1 / x;
-
-    x = rcp(x * 19.9998 + 0.000166667);
-    // x = 20 / (x * 19.9998 + 0.000166667);
-    // // from DoF
-    // // 19.9998 (1/0.05)
-    // // 0.000166667 (1/6000)
-    // // -0
-    // // 0
-
-    // //"-cameraClipNear / (cameraClipFar - projDepth * (cameraClipFar - cameraClipNear)) * cameraClipFar"
-    // x = 1 - x;
-    // float cameraClipNear = 0.1;
-    // float cameraClipFar = 1000.0;
-    // return -cameraClipNear / (cameraClipFar - x * (cameraClipFar - cameraClipNear)) * cameraClipFar;
-
+    x = rcp(x * DepthNearInv + DepthFarInv);
     return x;
 }
 float4 XeGTAO_ScreenSpaceToViewSpaceDepth(float4 x) {
@@ -302,6 +341,9 @@ float XeGTAO_DepthMIPFilter(float depth0, float depth1, float depth2, float dept
 {
     float maxDepth = max(max(depth0, depth1), max(depth2, depth3));
 
+#if VISIBILITY_BITMASK
+   return maxDepth; // early out
+#else
     const float depthRangeScaleFactor = 0.75; // found empirically :)
     const float effectRadius = depthRangeScaleFactor * EFFECT_RADIUS * RADIUS_MULTIPLIER;
     const float falloffRange = EFFECT_FALLOFF_RANGE * effectRadius;
@@ -318,12 +360,21 @@ float XeGTAO_DepthMIPFilter(float depth0, float depth1, float depth2, float dept
 
     float weightSum = weight0 + weight1 + weight2 + weight3;
     return (weight0 * depth0 + weight1 * depth1 + weight2 * depth2 + weight3 * depth3) * rcp(weightSum);
+#endif
+}
+
+float XeGTAO_CharactersDepthReject(float dOpaque, float dSSS) // TODO: this doesnt fully work. transparent clothing might not get draw SSS level, so no mask is made
+{
+    if (dSSS == 0) return dSSS;
+    return dSSS == dOpaque ? dSSS : dOpaque; // WOAH, it's that accurate
+    // return abs(dSSS - dOpaque) < 0.0001 ? dSSS : dOpaque; 
 }
 
 groupshared float g_scratchDepths[8][8];
 void XeGTAO_PrefilterDepths16x16CS(uint2 dispatchThreadID, uint2 groupThreadID, const GTAOConstants consts)
 {
     Texture2D sourceNDCDepth = t0;
+    Texture2D sourceNDCDepthSSS = t1;
     RWTexture2D<float> outDepth32 = out_working_depth_32;
     RWTexture2D<float> outDepth0 = out_working_depth_mip0;
     RWTexture2D<float> outDepth1 = out_working_depth_mip1;
@@ -335,33 +386,26 @@ void XeGTAO_PrefilterDepths16x16CS(uint2 dispatchThreadID, uint2 groupThreadID, 
     const uint2 baseCoord = dispatchThreadID;
     const uint2 pixCoord = baseCoord * 2;
 
+    // TODO: do something like https://github.com/Novum/vkQuake/blob/master/Shaders/ssao_evaluate.inc to let characters contribute to world
 #if XEGTAO_HALFRES == 0
-    float4 depths4 = sourceNDCDepth.GatherRed(s0, float2((pixCoord /* + 0.5 */) * consts.ViewportPixelSize), int2(1, 1));
-    float depth0 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depths4.w));
-    float depth1 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depths4.z));
-    float depth2 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depths4.x));
-    float depth3 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depths4.y));
+    float4 depths4 = sourceNDCDepth.GatherRed(s0, float2((pixCoord) * consts.ViewportPixelSize), int2(1, 1));
+    float depth0 = depths4.w;
+    float depth1 = depths4.z;
+    float depth2 = depths4.x;
+    float depth3 = depths4.y;
 #else
-    // basically skip original mip0
-    // float2 pixSize = consts.ViewportPixelSize;
-    // #if XEGTAO_MANUALSIZE == 1
-    //     pixSize *= 2;
-    // #endif
-    // float4 depthsA = sourceNDCDepth.GatherRed(s0, float2(((pixCoord + 0.5) + uint2(0, 0)) * pixSize), int2(1, 1));
-    // float4 depthsB = sourceNDCDepth.GatherRed(s0, float2(((pixCoord + 0.5) + uint2(1, 0)) * pixSize), int2(1, 1));
-    // float4 depthsC = sourceNDCDepth.GatherRed(s0, float2(((pixCoord + 0.5) + uint2(0, 1)) * pixSize), int2(1, 1));
-    // float4 depthsD = sourceNDCDepth.GatherRed(s0, float2(((pixCoord + 0.5) + uint2(1, 1)) * pixSize), int2(1, 1));
-    // float depth0 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depthsA.w));
-    // float depth1 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depthsB.w));
-    // float depth2 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depthsC.w));
-    // float depth3 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depthsD.w));
-
-    uint2 texCoord = (pixCoord /* + 0.5 */) * 2;
-    float depth0 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(sourceNDCDepth.Load(int3(texCoord + uint2(0, 0), 0)).x));
-    float depth1 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(sourceNDCDepth.Load(int3(texCoord + uint2(1, 0), 0)).x));
-    float depth2 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(sourceNDCDepth.Load(int3(texCoord + uint2(0, 1), 0)).x));
-    float depth3 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(sourceNDCDepth.Load(int3(texCoord + uint2(1, 1), 0)).x));
+    uint2 texCoord = (pixCoord) * 2;
+    float depth0 = sourceNDCDepth.Load(int3(texCoord + uint2(0, 0), 0)).x;
+    float depth1 = sourceNDCDepth.Load(int3(texCoord + uint2(2, 0), 0)).x;
+    float depth2 = sourceNDCDepth.Load(int3(texCoord + uint2(0, 2), 0)).x;
+    float depth3 = sourceNDCDepth.Load(int3(texCoord + uint2(2, 2), 0)).x;
 #endif
+
+    depth0 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depth0));
+    depth1 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depth1));
+    depth2 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depth2));
+    depth3 = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(depth3));
+
     outDepth0[pixCoord + uint2(0, 0)] = depth0;
     outDepth0[pixCoord + uint2(1, 0)] = depth1;
     outDepth0[pixCoord + uint2(0, 1)] = depth2;
@@ -487,8 +531,11 @@ void XeGTAO_ComputeViewspaceNormal(const uint2 pixCoord, const GTAOConstants con
     RWTexture2D<unorm float4> outputNormal = normals;
     // RWTexture2D<float3> outputNormal = normals_11_11_10f;
 
+    // outputNormal[pixCoord] = pixCoord.x > DVS1 ? float4(0, 0, 0, 1) : float4(1, 0, 0, 0); return;
+    // if (pixCoord.x > DVS1) { outputNormal[pixCoord] = float4(0, 0, 0, 1); return; }
+
     float2 normalizedScreenPos = (pixCoord + 0.5.xx) * consts.ViewportPixelSize;
-    float2 sampleUV =            (pixCoord + 0.5.xx) * consts.ViewportPixelSize;
+    float2 sampleUV =            (pixCoord + 0.5.xx) * consts.ViewportPixelSize; // TODO: why is 0.5 needed to not cause bad normals(?) around edges
 
     // Requires 32 bit!
     float4 valuesUL   = sourceViewspaceDepth32.GatherRed(depthSampler, sampleUV            );
@@ -502,7 +549,7 @@ void XeGTAO_ComputeViewspaceNormal(const uint2 pixCoord, const GTAOConstants con
     const float pixBZ = valuesBR.x;
 
     float4 edgesLRTB  = XeGTAO_CalculateEdges(viewspaceZ, pixLZ, pixRZ, pixTZ, pixBZ);
-    float edgesPacked = 0/* XeGTAO_PackEdges(edgesLRTB)*/;  //TODO: bruh... rbg10a2 doesnt have enough bits
+    float edgesPacked = 0/* XeGTAO_PackEdges(edgesLRTB)*/;  //TODO: rbga8?
 
     // skip sky
     [branch] if (viewspaceZ > DEPTH_LINEAR_MAX || g_chara_color1.w >= 0.9999)
@@ -540,12 +587,12 @@ void XeGTAO_SmoothViewspaceNormal(const uint2 pixCoord, const GTAOConstants cons
     RWTexture2D<unorm float4> outputNormal = normals;
     // RWTexture2D<float3> outputNormal = normals_11_11_10f;
 
-    const float2 normalizedScreenPos = (pixCoord + 0.5.xx) * consts.ViewportPixelSize; 
-    const float2 sampleUV = (pixCoord + 0.5.xx) * consts.ViewportPixelSize; 
+    const float2 normalizedScreenPos = (pixCoord + 0.5.xx) * consts.ViewportPixelSize;
+    const float2 sampleUV = (pixCoord + 0.5.xx) * consts.ViewportPixelSize;
 
     // viewspace normal & skip sky
     float4 viewspaceNormal4 = sourceViewspaceNormal.SampleLevel(normalSampler, sampleUV, 0); 
-    // [branch] if (viewspaceNormal4.w == 0)
+    // [branch] if (viewspaceNormal4.w == 0) // debug passthrough
     // {
     //     outputNormal[pixCoord] = viewspaceNormal4.xyzw; 
     //     return;
@@ -562,16 +609,16 @@ void XeGTAO_SmoothViewspaceNormal(const uint2 pixCoord, const GTAOConstants cons
 
     // stepUV (close = wider)
     const float normalSmoothViewRadius = (EFFECT_RADIUS + (centerZ * EFFECT_RADIUS_DISTANCE_SCALE)) * RADIUS_MULTIPLIER * NORMAL_SMOOTH_SCALE; // TODO: dont copy main pass / use diff coeffs?
-    const float2 viewspacePixelSizeAtDepth = centerZ * abs(consts.NDCToViewMul);
+    const float2 viewspacePixelSizeAtDepth = sqrt(1.2 * centerZ * abs(consts.NDCToViewMul));
     const float2 stepUV = normalSmoothViewRadius * rcp(max(viewspacePixelSizeAtDepth, 1e-6));
-#if XE_GTAO_NORMALSMOOTH_2ND
+#if XEGTAO_NORMALSMOOTH_2ND
     const float2 stepUVScaled = stepUV;
 #else
-    const float2 stepUVScaled = stepUV * 2.0;
+    const float2 stepUVScaled = stepUV * 2;
 #endif
 
     // accumulator
-    float3 smoothedNormal = 0; 
+    float3 smoothedNormal = 0;
 
     // 1x stepUV
     {
@@ -591,6 +638,8 @@ void XeGTAO_SmoothViewspaceNormal(const uint2 pixCoord, const GTAOConstants cons
         // normal-similarity term catches silhouettes/corners where depth stays smooth but the normal doesn't (plain depth bilateral would miss these)
         float4 normalWeights = saturate(float4(dot(centerNormal, leftN), dot(centerNormal, rightN), dot(centerNormal, topN), dot(centerNormal, bottomN))); // TODO: weights is from AI fart. is there better?
         normalWeights *= normalWeights;
+        normalWeights *= normalWeights;
+        // normalWeights = pow(normalWeights, DVS2);
 
         const float4 weights = depthWeights * normalWeights;
 
@@ -625,20 +674,45 @@ float XeGTAO_FastACos(float inX)
 	return inX >= 0 ? res : XE_GTAO_PI - res;
 }
 
-#include "../Includes/XeGTAO_ViewCenteredSlices.hlsl"
+uint UpdateSectors(float minHorizon, float maxHorizon, uint globalOccludedBitfield)
+{
+    uint startHorizonInt = minHorizon * float(SECTOR_COUNT);
+    uint angleHorizonInt = round((maxHorizon - minHorizon) * float(SECTOR_COUNT));
+    uint angleHorizonBitfield = angleHorizonInt > 0u ? (0xFFFFFFFFu >> (SECTOR_COUNT - angleHorizonInt)) : 0u;
+    uint currentOccludedBitfield = angleHorizonBitfield << startHorizonInt;
+    return globalOccludedBitfield | currentOccludedBitfield;
+}
+
+void ProcessSample(float3 deltaPos, float3 V, float N, float samplingDirection, inout uint globalOccludedBitfield)
+{
+    float2 frontBackHorizon;
+    float3 deltaPosBackface = deltaPos - V * THICKNESS;
+
+    // Project sample onto the unit circle and compute the angle relative to V
+    frontBackHorizon = float2(dot(normalize(deltaPos), V), dot(normalize(deltaPosBackface), V));
+    frontBackHorizon = float2(XeGTAO_FastACos(frontBackHorizon.x), XeGTAO_FastACos(frontBackHorizon.y));
+
+    // Shift sample from V to normal, map to [0..1] with smoothstep
+    frontBackHorizon = smoothstep(0.0, 1.0, (samplingDirection * -frontBackHorizon - N + XE_GTAO_PI_HALF) / XE_GTAO_PI);
+
+    // Sampling direction inverts min/max angles
+    frontBackHorizon = samplingDirection >= 0.0 ? frontBackHorizon.yx : frontBackHorizon.xy;
+
+    globalOccludedBitfield = UpdateSectors(frontBackHorizon.x, frontBackHorizon.y, globalOccludedBitfield);
+}
 
 void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants consts)
 {
     Texture2D sourceViewspaceDepth32 = t0;
     Texture2D sourceViewspaceDepth16 = t1;
-    Texture2D sourceViewspaceDepthFull32 = t2;
+    // Texture2D sourceViewspaceDepthFull32 = t2;
     SamplerState depthSampler = s0;
     Texture2D sourceViewspaceNormal = t3;
     SamplerState normalSampler = s0;
     RWTexture2D<unorm float2> outWorkingAOTermAndEdges = ao_term_and_edges;
 
     float2 normalizedScreenPos = (pixCoord + 0.5.xx) * consts.ViewportPixelSize;
-    float2 sampleUV = (pixCoord + 0.5) * consts.ViewportPixelSize;
+    float2 sampleUV = (pixCoord) * consts.ViewportPixelSize;
 
     // viewspace normal & skip sky
     float4 viewspaceNormal4 = sourceViewspaceNormal.SampleLevel(normalSampler, sampleUV, 0);
@@ -651,12 +725,13 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
     // outWorkingAOTermAndEdges[pixCoord] = float2(viewspaceNormal.x * 0.5 + 0.5, 1); return;
 
 #if 1
-    // depth Gather //TODO: why does this become offset from prev passes?!?!?! if not, we can skip 2 Gathers
-    float4 valuesUL   = sourceViewspaceDepth16.GatherRed(depthSampler, sampleUV            );
-    float4 valuesBR   = sourceViewspaceDepth16.GatherRed(depthSampler, sampleUV, int2(1, 1));
+    // depth
+    float2 gatherUV = (pixCoord) * consts.ViewportPixelSize; // TODO: why does it keep shifting?
+    float4 valuesUL = sourceViewspaceDepth16.GatherRed(depthSampler, gatherUV);
+    float4 valuesBR = sourceViewspaceDepth16.GatherRed(depthSampler, gatherUV, int2(1, 1));
     float viewspaceZ  = valuesUL.y;
 
-    // Calculate edges
+    // edges
     const float pixLZ = valuesUL.x;
     const float pixTZ = valuesUL.z;
     const float pixRZ = valuesBR.z;
@@ -664,14 +739,32 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
     float4 edgesLRTB  = XeGTAO_CalculateEdges(viewspaceZ, pixLZ, pixRZ, pixTZ, pixBZ);
     float edges = XeGTAO_PackEdges(edgesLRTB);
 
-    // // Generate Normals on the fly
-    // float3 CENTER   = XeGTAO_ComputeViewspacePosition( normalizedScreenPos, viewspaceZ, consts );
-    // float3 LEFT     = XeGTAO_ComputeViewspacePosition( normalizedScreenPos + float2(-1,  0) * consts.ViewportPixelSize, pixLZ, consts );
-    // float3 RIGHT    = XeGTAO_ComputeViewspacePosition( normalizedScreenPos + float2( 1,  0) * consts.ViewportPixelSize, pixRZ, consts );
-    // float3 TOP      = XeGTAO_ComputeViewspacePosition( normalizedScreenPos + float2( 0, -1) * consts.ViewportPixelSize, pixTZ, consts );
-    // float3 BOTTOM   = XeGTAO_ComputeViewspacePosition( normalizedScreenPos + float2( 0,  1) * consts.ViewportPixelSize, pixBZ, consts );
-    // float3 viewspaceNormal1 = XeGTAO_CalculateNormal(edgesLRTB, CENTER, LEFT, RIGHT, TOP, BOTTOM);
-    // viewspaceNormal = normalize(viewspaceNormal1 * 0.5 + viewspaceNormal);
+    #if XEGTAO_EDGEHQNORMALS == 1
+        // higher quality normals only on edges (AI FART weight and blend)
+        float edgeStrength = 1.0 - min(min(edgesLRTB.x, edgesLRTB.y), min(edgesLRTB.z, edgesLRTB.w));
+        float normalBlend = /* smoothstep(0.1, 0.5, edgeStrength) */ edgeStrength;
+        [branch] if (normalBlend > 0.0 && viewspaceZ <= DEPTH_LINEAR_MAX && g_chara_color1.w < 0.9999) // thres
+        {
+            // calc
+            float3 CENTER = XeGTAO_ComputeViewspacePosition(normalizedScreenPos, viewspaceZ, consts);
+            float3 LEFT = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2(-1, 0) * consts.ViewportPixelSize, pixLZ, consts);
+            float3 RIGHT = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2(1, 0) * consts.ViewportPixelSize, pixRZ, consts);
+            float3 TOP = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2(0, -1) * consts.ViewportPixelSize, pixTZ, consts);
+            float3 BOTTOM = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2(0, 1) * consts.ViewportPixelSize, pixBZ, consts);
+            float3 edgeNormal = XeGTAO_CalculateNormal(edgesLRTB, CENTER, LEFT, RIGHT, TOP, BOTTOM);
+            
+            // blend
+            float normalLengthSq = dot(viewspaceNormal, viewspaceNormal);
+            if (normalLengthSq > 1e-4)
+            {
+                float3 blendedNormal = lerp(viewspaceNormal * rsqrt(normalLengthSq), edgeNormal, normalBlend);
+                float blendedLengthSq = dot(blendedNormal, blendedNormal);
+                viewspaceNormal = blendedLengthSq > 1e-8 ? blendedNormal * rsqrt(blendedLengthSq) : edgeNormal;
+            }
+            else
+                viewspaceNormal = edgeNormal;
+        }
+    #endif
 #else
     // float viewspaceZ = sourceViewspaceDepth16.SampleLevel(s0, (pixCoord + 1) * consts.ViewportPixelSize, 0).x;
     // float viewspaceZ = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(sourceViewspaceDepthFull32.SampleLevel(s0, (pixCoord + float2(DVS2, DVS3)) * consts.ViewportPixelSize, 0).x));
@@ -681,7 +774,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
 #endif
     // outWorkingAOTermAndEdges[pixCoord] = float2(edges, 1); return;
     // edges = sourceViewspaceNormal.SampleLevel(normalSampler, (pixCoord + float2(DVS9, DVS10)) * consts.ViewportPixelSize, 0).w;
-    [branch] if (viewspaceZ > DEPTH_LINEAR_MAX || g_chara_color1.w >= 0.9999) 
+    [branch] if (viewspaceZ > DEPTH_LINEAR_MAX || g_chara_color1.w >= 0.9999) // Paris Cinema Girl false pos since one character has while other doesnt
     {
         outWorkingAOTermAndEdges[pixCoord] = float2(1, edges); 
         return;
@@ -694,12 +787,24 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
     const float3 pixCenterPos = XeGTAO_ComputeViewspacePosition(normalizedScreenPos, viewspaceZ, consts);
     const float3 viewVec = normalize(-pixCenterPos);
 
+#if !VISIBILITY_BITMASK
     // prevents normals that are facing away from the view vector - xeGTAO struggles with extreme cases, but in Vanilla it seems rare so it's disabled by default
     viewspaceNormal = normalize( viewspaceNormal + max( 0, -dot( viewspaceNormal, viewVec ) ) * viewVec );
+#endif
+
+// #if DEVELOPMENT
+//    if (DebugViewRT >= 1.5 && DebugViewRT < 2.5) // 2 = normals view-facing term (smooth per-surface shading = correct decode)
+//    {
+//       outWorkingAOTermAndEdges[pixCoord] = XE_GTAO_MAIN_PASS_DEBUG_VALUE(saturate(abs(dot(viewspaceNormal, viewVec))));
+//       return;
+//    }
+// #endif
 
     const float baseRadius = EFFECT_RADIUS + (viewspaceZ * EFFECT_RADIUS_DISTANCE_SCALE); // Distance scaled https://github.com/BarbatosBachiko/Reshade-Shaders/blob/main/Shaders/BaBa_XeGTAO.fx
     const float effectRadius = baseRadius * RADIUS_MULTIPLIER; 
     const float sampleDistributionPower = SAMPLE_DISTRIBUTION_POWER;
+
+#if !VISIBILITY_BITMASK
     const float thinOccluderCompensation = THIN_OCCLUDER_COMPENSATION;
     const float falloffRange = EFFECT_FALLOFF_RANGE * effectRadius;
     const float falloffFrom = effectRadius * (1.0 - EFFECT_FALLOFF_RANGE);
@@ -707,10 +812,12 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
     // fadeout precompute optimisation
     const float falloffMul = -1.0 / falloffRange;
     const float falloffAdd = falloffFrom / falloffRange + 1.0;
+#endif
 
     float visibility = 0.0;
 
     // see "Algorithm 1" in https://www.activision.com/cdn/research/Practical_Real_Time_Strategies_for_Accurate_Indirect_Occlusion_NEW%20VERSION_COLOR.pdf
+    // if (false)
     {
         const float noiseSlice = localNoise.x;
         const float noiseSample = localNoise.y;
@@ -724,8 +831,10 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
 
         float screenspaceRadius = effectRadius * rcp(pixelDirRBViewspaceSizeAtCenterZ.x);
 
+#if !VISIBILITY_BITMASK
         // fade out for small screen radii 
         visibility += saturate((10.0 - screenspaceRadius) / 100.0) * 0.5;
+#endif
 
         // this is the min distance to start sampling from to avoid sampling from the center pixel (no useful data obtained from sampling center pixel)
         const float minS = pixelTooCloseThreshold * rcp(screenspaceRadius);
@@ -775,6 +884,9 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
             // line 15 from the paper
             float n = signNorm * XeGTAO_FastACos(cosNorm);
 
+#if VISIBILITY_BITMASK
+            uint globalOccludedBitfield = 0u;
+#else
             // this is a lower weight target; not using -1 as in the original paper because it is under horizon, so a 'weight' has different meaning based on the normal
             const float lowHorizonCos0 = cos(n + XE_GTAO_PI_HALF);
             const float lowHorizonCos1 = cos(n - XE_GTAO_PI_HALF);
@@ -782,6 +894,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
             // lines 17, 18 from the paper, manually unrolled the 'side' loop
             float horizonCos0 = lowHorizonCos0; //-1;
             float horizonCos1 = lowHorizonCos1; //-1;
+#endif
 
             [unroll]
             for (float step = 0.0; step < STEPS_PER_SLICE; step++) {
@@ -820,6 +933,17 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
 
                 float3 sampleDelta0 = samplePos0 - pixCenterPos; // using lpfloat for sampleDelta causes precision issues
                 float3 sampleDelta1 = samplePos1 - pixCenterPos; // using lpfloat for sampleDelta causes precision issues
+
+#if VISIBILITY_BITMASK
+                // Reject samples outside of the radius.
+                if (dot(sampleDelta0, sampleDelta0) < effectRadius * effectRadius) {
+                    ProcessSample(sampleDelta0, viewVec, n, -1.0, globalOccludedBitfield);
+                }
+                if (dot(sampleDelta1, sampleDelta1) < effectRadius * effectRadius) {
+                    ProcessSample(sampleDelta1, viewVec, n, 1.0, globalOccludedBitfield);
+                }
+#else
+
                 float sampleDist0 = length(sampleDelta0);
                 float sampleDist1 = length(sampleDelta1);
 
@@ -843,35 +967,39 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
                 shc1 = lerp(lowHorizonCos1, shc1, weight1); // this would be more correct but too expensive: cos(lerp( acos(lowHorizonCos1), acos(shc1), weight1 ));
 
                 // thickness heuristic - see "4.3 Implementation details, Height-field assumption considerations"
-#if 0   // (disabled, not used) this should match the paper
-				float newhorizonCos0 = max(horizonCos0, shc0);
-				float newhorizonCos1 = max(horizonCos1, shc1);
-				horizonCos0 = horizonCos0 > shc0 ? lerp(newhorizonCos0, shc0, thinOccluderCompensation) : newhorizonCos0;
-				horizonCos1 = horizonCos1 > shc1 ? lerp(newhorizonCos1, shc1, thinOccluderCompensation) : newhorizonCos1;
-#elif 0 // (disabled, not used) this is slightly different from the paper but cheaper and provides very similar results
-				horizonCos0 = lerp(max(horizonCos0, shc0), shc0, thinOccluderCompensation);
-				horizonCos1 = lerp(max(horizonCos1, shc1), shc1, thinOccluderCompensation);
-#else   // this is a version where thicknessHeuristic is completely disabled
-				horizonCos0 = max(horizonCos0, shc0);
-				horizonCos1 = max(horizonCos1, shc1);
+                #if 0 // (disabled, not used) this should match the paper
+                    float newhorizonCos0 = max(horizonCos0, shc0);
+                    float newhorizonCos1 = max(horizonCos1, shc1);
+                    horizonCos0 = horizonCos0 > shc0 ? lerp(newhorizonCos0, shc0, thinOccluderCompensation) : newhorizonCos0;
+                    horizonCos1 = horizonCos1 > shc1 ? lerp(newhorizonCos1, shc1, thinOccluderCompensation) : newhorizonCos1;
+                #elif 0 // (disabled, not used) this is slightly different from the paper but cheaper and provides very similar results
+                    horizonCos0 = lerp(max(horizonCos0, shc0), shc0, thinOccluderCompensation);
+                    horizonCos1 = lerp(max(horizonCos1, shc1), shc1, thinOccluderCompensation);
+                #else // this is a version where thicknessHeuristic is completely disabled
+                    horizonCos0 = max(horizonCos0, shc0);
+                    horizonCos1 = max(horizonCos1, shc1);
+                #endif
 #endif
 			}
 
-#if 1       // I can't figure out the slight overdarkening on high slopes, so I'm adding this fudge - in the training set, 0.05 is close (PSNR 21.34) to disabled (PSNR 21.45)
-			projectedNormalVecLength = lerp(projectedNormalVecLength, 1.0, 0.05);
-#endif
-
-			// line ~27, unrolled
-			float h0 = -XeGTAO_FastACos(horizonCos1);
-			float h1 = XeGTAO_FastACos(horizonCos0);
-#if 0       // we can skip clamping for a tiny little bit more performance
-			h0 = n + clamp(h0 - n, -XE_GTAO_PI_HALF, XE_GTAO_PI_HALF);
-			h1 = n + clamp(h1 - n, -XE_GTAO_PI_HALF, XE_GTAO_PI_HALF);
-#endif
+#if VISIBILITY_BITMASK
+            visibility += 1.0 - float(countbits(globalOccludedBitfield)) / float(SECTOR_COUNT);
+#else
+            #if 1  // I can't figure out the slight overdarkening on high slopes, so I'm adding this fudge - in the training set, 0.05 is close (PSNR 21.34) to disabled (PSNR 21.45)
+                projectedNormalVecLength = lerp(projectedNormalVecLength, 1.0, 0.05);
+            #endif
+                // line ~27, unrolled
+                float h0 = -XeGTAO_FastACos(horizonCos1);
+                float h1 = XeGTAO_FastACos(horizonCos0);
+            #if 0 // we can skip clamping for a tiny little bit more performance
+                h0 = n + clamp(h0 - n, -XE_GTAO_PI_HALF, XE_GTAO_PI_HALF);
+                h1 = n + clamp(h1 - n, -XE_GTAO_PI_HALF, XE_GTAO_PI_HALF);
+            #endif
 			float iarc0 = (cosNorm + 2.0 * h0 * sin(n) - cos(2.0 * h0 - n)) / 4.0;
 			float iarc1 = (cosNorm + 2.0 * h1 * sin(n) - cos(2.0 * h1 - n)) / 4.0;
 			float localVisibility = projectedNormalVecLength * (iarc0 + iarc1);
 			visibility += localVisibility;
+#endif
 		}
 
         // average
@@ -879,28 +1007,41 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
 
 #if XEGTAO_FOG == 1
         // fog (decrease if fog is bright) (some material skip fog by g_shader_flags) (some materials use height color, while others depth, all by g_shader_flags)
-        float fogHLuma = GetLuminance(g_fog_height_color.xyz) * g_fog_height_color.w;
-        float fogDLuma = GetLuminance(g_fog_depth_color.xyz) * g_fog_depth_color.w;
-        float fogLuma = max(fogHLuma, fogDLuma);
+        // Love is War: g_fog_height_params = float4(1, -1, 0.2, 0.833333); g_fog_height_color = float4(0.2, 0.4, 0.75, 1);
+        
+        float3 pixCenterPosAdj = float3(pixCenterPos.xy, -pixCenterPos.z); // bruh
+        float worldY = dot(g_view_inverse[1], float4(pixCenterPosAdj, 1.0)); // view -> world Y coordinate
 
-        // float fogHScore = smoothstep(g_fog_height_params.y, g_fog_height_params.z, viewspaceZ) /* * g_fog_height_params.x */;
-        // float fogSScore = smoothstep(g_fog_state_params.y, g_fog_state_params.z, viewspaceZ) /* * g_fog_state_params.x */;
-        float fogHScore = saturate(InverseLerpFallback0(g_fog_height_params.y, g_fog_height_params.z, viewspaceZ)) /* * g_fog_height_params.x */;
-        float fogSScore = saturate(InverseLerpFallback0(g_fog_state_params.y, g_fog_state_params.z, viewspaceZ)) /* * g_fog_state_params.x */;
-        float fogScore = fogSScore/* max(fogHScore, fogSScore) */;
-        fogScore = pow(fogScore, 0.777); // curve
-        fogScore *= fogLuma; // color
+        float fogHScore = 0;
+        if (g_fog_height_params.x > 0)
+        {
+            // float fogHLuma = GetLuminance(g_fog_height_color.xyz) * g_fog_height_color.w;
+            fogHScore = saturate((-worldY - g_fog_height_params.y) * g_fog_height_params.w);
+            fogHScore *= /* saturate */(g_fog_height_params.x /* * 1.5 */); // strength fudge
+            // fogHScore *= fogHLuma; // color
+        }
 
+        float fogSScore = 0;
+        if (g_fog_state_params.x > 0)
+        {
+            // float fogDLuma = GetLuminance(g_fog_depth_color.xyz) * g_fog_depth_color.w;
+            fogSScore = saturate(InverseLerpFog(g_fog_state_params.y, g_fog_state_params.z, viewspaceZ));
+            fogSScore *= /* saturate */(g_fog_state_params.x /* * 1.5 */); // strength fudge
+            // fogSScore *= fogDLuma; // color
+        }
+
+        float fogScore = max(fogHScore, fogSScore);
+        // fogScore = sqrt(fogScore);
+        fogScore = pow(fogScore, 0.225);
         visibility = max(visibility, fogScore);
 #endif
 
         // Depth fade
-        float depthFade = InverseLerp(DEPTH_LINEAR_MAX * 0.88, DEPTH_LINEAR_MAX, viewspaceZ);
-        depthFade = saturate(depthFade);
+        float depthFade = saturate(InverseLerp(DEPTH_LINEAR_MAX * 0.88, DEPTH_LINEAR_MAX, viewspaceZ));
         visibility = max(visibility, depthFade);
 
         // Final visibility
-		visibility = pow(visibility, /* FINAL_VALUE_POWER * */ GS.XeGTAOFinalPower); 
+		visibility = pow(visibility, FINAL_VALUE_POWER * GS.XeGTAOFinalPower); 
 		visibility = max(MINIMUM_AO_OUTPUT, visibility); // disallow total occlusion (which wouldn't make any sense anyhow since pixel is visible but also helps with packing bent normals)
     }
 
@@ -942,7 +1083,7 @@ void XeGTAO_AddSample(float ssaoValue, float edgeValue, inout float sum, inout f
 
 void XeGTAO_DenoiseCS(uint2 pixCoordBase, Texture2D sourceAOTermAndEdges, SamplerState texSampler, RWTexture2D<unorm float2> outputTexture, const GTAOConstants consts)
 {
-#if XE_GTAO_FINAL_APPLY
+#if XEGTAO_FINAL_APPLY
     const float blurAmount = DENOISE_BLUR_BETA;
 #else
     const float blurAmount = DENOISE_BLUR_BETA / 5.0;
@@ -1001,8 +1142,8 @@ void XeGTAO_DenoiseCS(uint2 pixCoordBase, Texture2D sourceAOTermAndEdges, Sample
 		float ssaoValueBL = side == 0 ? visQ2[3] : visQ2[2];
 
 #if 1   // this allows some small amount of AO leaking from neighbours if there are 3 or 4 edges; this reduces both spatial and temporal aliasing
-		const float leak_threshold = 0.001 /* 2.5 */;
-		const float leak_strength = 1-ssaoValue /* 0.5 */; // favor dark bleedout to close gaps
+        const float leak_threshold = 2.5;
+        const float leak_strength = 0.5;
 		float edginess = (saturate(4.0 - leak_threshold - dot(edgesC_LRTB[side], 1.0)) * rcp(4.0 - leak_threshold)) * leak_strength;
 		edgesC_LRTB[side] = saturate(edgesC_LRTB[side] + edginess);
 #endif
@@ -1106,7 +1247,9 @@ void prefilter_depths16x16_cs(uint2 dtid : SV_DispatchThreadID, uint2 gtid : SV_
 {
     GTAOConstants c = (GTAOConstants)0;
 
-    GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    // GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    c.ViewportSize = SizeBase;
+    c.ViewportPixelSize = SizeBaseInv;
 
     XeGTAO_PrefilterDepths16x16CS(dtid, gtid, c);
 }
@@ -1118,17 +1261,19 @@ void normal_generate_cs(uint2 dtid : SV_DispatchThreadID)
 
     // checkboard
     uint2 pixCoord = dtid;
+    uint fi = LumaSettings.FrameIndex;
     #if XEGTAO_CHECKBOARD == 1 // half
         pixCoord.y = dtid.y;
-        pixCoord.x = dtid.x * 2 + ((dtid.y + LumaSettings.FrameIndex) & 1);
+        pixCoord.x = dtid.x * 2 + ((dtid.y + fi) & 1);
     #elif XEGTAO_CHECKBOARD == 2 // quarter
-        uint fi = LumaSettings.FrameIndex;
         pixCoord.x = dtid.x * 2 + ((dtid.y + fi) & 1);
         pixCoord.y = dtid.y * 2 + (((dtid.x + (fi >> 1)) & 1));
     #endif
 
     // size
-    GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    // GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    c.ViewportSize = SizeHalf;
+    c.ViewportPixelSize = SizeHalfInv;
 
     // NDC to View
     c = GetNDCToView(c);
@@ -1139,21 +1284,27 @@ void normal_generate_cs(uint2 dtid : SV_DispatchThreadID)
 [numthreads(XEGTAO_THREADS_NORMALSSMOOTH_X, XEGTAO_THREADS_NORMALSSMOOTH_Y, 1)]
 void normal_smooth_cs(uint2 dtid : SV_DispatchThreadID)
 {
+    // // debug passthrough
+    // normals[dtid] = t0.Load(uint3(dtid, 0));
+    // return;
+
     GTAOConstants c = (GTAOConstants)0;
 
     // checkboard
     uint2 pixCoord = dtid;
+    uint fi = LumaSettings.FrameIndex;
     #if XEGTAO_CHECKBOARD == 1 // half
         pixCoord.y = dtid.y;
-        pixCoord.x = dtid.x * 2 + ((dtid.y + LumaSettings.FrameIndex) & 1);
+        pixCoord.x = dtid.x * 2 + ((dtid.y + fi) & 1);
     #elif XEGTAO_CHECKBOARD == 2 // quarter
-        uint fi = LumaSettings.FrameIndex;
         pixCoord.x = dtid.x * 2 + ((dtid.y + fi) & 1);
         pixCoord.y = dtid.y * 2 + (((dtid.x + (fi >> 1)) & 1));
     #endif
 
     // size
-    GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    // GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    c.ViewportSize = SizeHalf;
+    c.ViewportPixelSize = SizeHalfInv;
 
     // NDC to View
     c = GetNDCToView(c);
@@ -1168,17 +1319,19 @@ void main_pass_cs(uint2 dtid : SV_DispatchThreadID)
 
     // checkboard
     uint2 pixCoord = dtid;
+    uint fi = LumaSettings.FrameIndex;
     #if XEGTAO_CHECKBOARD == 1 // half
         pixCoord.y = dtid.y;
-        pixCoord.x = dtid.x * 2 + ((dtid.y + LumaSettings.FrameIndex) & 1);
+        pixCoord.x = dtid.x * 2 + ((dtid.y + fi) & 1);
     #elif XEGTAO_CHECKBOARD == 2 // quarter
-        uint fi = LumaSettings.FrameIndex;
         pixCoord.x = dtid.x * 2 + ((dtid.y + fi) & 1);
         pixCoord.y = dtid.y * 2 + (((dtid.x + (fi >> 1)) & 1));
     #endif
 
     // size
-    GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    // GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    c.ViewportSize = SizeBase;
+    c.ViewportPixelSize = SizeBaseInv;
 
     // NDC to View
     c = GetNDCToView(c);
@@ -1202,7 +1355,9 @@ void denoise_pass_cs(uint2 dtid : SV_DispatchThreadID)
     GTAOConstants c = (GTAOConstants)0;
 
     // size
-    GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    // GetViewport(t0, c.ViewportSize, c.ViewportPixelSize, XEGTAO_HALFRES);
+    c.ViewportSize = SizeBase;
+    c.ViewportPixelSize = SizeBaseInv;
     c.RenderPixelSize = c.ViewportPixelSize;
 
     const uint2 pix_coord_base = dtid * uint2(2, 1); // we're computing 2 horizontal pixels at a time (performance optimization)
@@ -1213,125 +1368,111 @@ float4 apply_ps(float4 sv_pos : SV_Position0) : SV_Target0
 {
     int2 pixCoord = sv_pos.xy;
 
-    float2 viewportSize;
-    float2 viewportPixelSize;
-    GetViewport(t0, viewportSize, viewportPixelSize, false);
-    float2 uv = (pixCoord + float2(-0.5, -0.5)) * viewportPixelSize;
-    float2 normalizedScreenPos = (pixCoord + 0.5) * viewportPixelSize;
+    float2 viewportSize = LumaSettings.RenderSize;
+    float2 viewportPixelSize = LumaSettings.RenderInvSize;
+    float2 normalizedScreenPos = (pixCoord + 0.5.xx) * viewportPixelSize;
+    float2 uv = pixCoord;
+#if XEGTAO_HALFRES == 0
+    uv += 1; // AHHHH why!?>!?!
+#endif
+    uv *= viewportPixelSize;
 
     // ps_srv0, ao_srv, FoundResource::Depth::srv.get(), Resource::PreFilteredDepth::srv.get(), normals_srv_effective
-    Texture2D tColor = t0;
-    Texture2D tAO = t1;
-    Texture2D tFullDepth32 = t2;
-    Texture2D tHalfDepth16 = t3;
-    Texture2D tHalfNormals = t4;
+    // Texture2D tColor = t0;
+    Texture2D tAO = t0;
+    Texture2D tFullDepth32 = t1;
+    Texture2D tHalfDepth16 = t2;
+    Texture2D tHalfNormals = t3;
     SamplerState sPoint = s0; //s1 not available
 
-    // color
-    float4 color = tColor.Load(int3(pixCoord.xy, 0)).xyzw;
-    // float4 color = tColor.SampleLevel(sPoint, uv, 0);
-    color = max(0, color); color.w = min(color.w, 1); //REQUIRED!
+    // // color
+    // float4 color = tColor.Load(int3(pixCoord.xy, 0)).xyzw;
+    // color = max(0, color); color.w = min(color.w, 1); // REQUIRED!
 
     // ao
 #if XEGTAO_HALFRES == 0
-    float ao = tAO.Load(int3(max(2, pixCoord.xy - 1), 0)).x; //TODO: bruh offset
+    float ao = tAO.Load(int3(pixCoord.xy + DVS3, 0)).x; 
 #else
     // float ao = tAO.Load(int3(pixCoord.xy / 2, 0)).x;
-
+    
     #if XEGTAO_UPSAMPLE == 1
-        // Joint Bilateral Upsample (but super frugal depth only ahh)
-        // Weights modded from: https://github.com/BarbatosBachiko/Reshade-Shaders/blob/2a68ea7f2c22620f0ef93c19ebf1b7094b897747/Shaders/BaBa_XeGTAO.fx#L536
-        #if 0
-            float highDepth = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(tFullDepth32.Load(int3(pixCoord, 0)).x)); //center
-            const float depth_weight_factor = highDepth *  100; // distance scaled
-            
-            float4 aoQuad = tAO.GatherRed(sPoint, uv);
-            float ao = aoQuad.y; //center
-            float4 depthQuad = tHalfDepth16.GatherRed(sPoint, uv);
+        // NDC to View
+        GTAOConstants c = (GTAOConstants)0;
+        c.ViewportSize = viewportSize;
+        c.ViewportPixelSize = viewportPixelSize;
+        c = GetNDCToView(c);
+
+        // full res depth & normals
+        float3 viewspaceNormal;
+        float viewspaceZ;
+        {
+            float4 valuesUL   = finalpass_origdepth.GatherRed(sPoint, float2(uv));
+            float4 valuesBR   = finalpass_origdepth.GatherRed(sPoint, float2(uv), int2(1, 1));
+            viewspaceZ        = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesUL.y));
+            float pixLZ       = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesUL.x));
+            float pixTZ       = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesUL.z));
+            float pixRZ       = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesBR.z));
+            float pixBZ       = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesBR.x));
+            float4 edgesLRTB  = XeGTAO_CalculateEdges(viewspaceZ, pixLZ, pixRZ, pixTZ, pixBZ);
+            float3 CENTER   = XeGTAO_ComputeViewspacePosition(normalizedScreenPos, viewspaceZ, c);
+            float3 LEFT     = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2(-1,  0) * c.ViewportPixelSize, pixLZ, c);
+            float3 RIGHT    = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2( 1,  0) * c.ViewportPixelSize, pixRZ, c);
+            float3 TOP      = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2( 0, -1) * c.ViewportPixelSize, pixTZ, c);
+            float3 BOTTOM   = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2( 0,  1) * c.ViewportPixelSize, pixBZ, c);
+            viewspaceNormal = XeGTAO_CalculateNormal(edgesLRTB, CENTER, LEFT, RIGHT, TOP, BOTTOM);
+        }
+        // return float4(viewspaceNormal.xyz * 0.5 + 0.5, 1);
+        // ao *= max3(viewspaceNormal.xyz) * 0.0001; // debug test perf (nearly free)
+
+        // Joint Bilateral Upsample
+        // https://github.com/BarbatosBachiko/Reshade-Shaders/blob/2a68ea7f2c22620f0ef93c19ebf1b7094b897747/Shaders/BaBa_XeGTAO.fx#L536
+        float ao = 1.0; // accumulator
+        {
+            float2 baseUV = uv; // dumb misallignment!
+
+            float highDepth = viewspaceZ;
+            float3 highNormal = viewspaceNormal;
 
             float sumAO = 0.0;
             float sumWeight = 0.0;
-            [unroll] for (int i = 0; i < 4; i++)
+
+            float depth_weight_factor = 100;
+
+            // 3x3
+            [unroll] for (int x = -1; x <= 1; x++)
             {
-                float sampleAO = aoQuad[i];
-                float lowDepth = depthQuad[i];
-                float weight = highDepth < lowDepth ? exp2(-abs(highDepth - lowDepth) * depth_weight_factor) : 0;
-                sumAO += sampleAO * weight;
-                sumWeight += weight;
-            }
-
-            ao = (sumWeight >= 1e-6) ? (sumAO / sumWeight) : ao;
-        #elif 1
-            // NDC to View
-            GTAOConstants c = (GTAOConstants)0;
-            c.ViewportSize = viewportSize;
-            c.ViewportPixelSize = viewportPixelSize;
-            c = GetNDCToView(c);
-
-            // full res depth & normals
-            float3 viewspaceNormal;
-            float viewspaceZ;
-            {
-                float4 valuesUL   = finalpass_origdepth.GatherRed(sPoint, float2(uv));
-                float4 valuesBR   = finalpass_origdepth.GatherRed(sPoint, float2(uv), int2(1, 1));
-                viewspaceZ        = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesUL.y));
-                float pixLZ       = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesUL.x));
-                float pixTZ       = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesUL.z));
-                float pixRZ       = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesBR.z));
-                float pixBZ       = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(valuesBR.x));
-                float4 edgesLRTB  = XeGTAO_CalculateEdges(viewspaceZ, pixLZ, pixRZ, pixTZ, pixBZ);
-                float3 CENTER   = XeGTAO_ComputeViewspacePosition(normalizedScreenPos, viewspaceZ, c);
-                float3 LEFT     = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2(-1,  0) * c.ViewportPixelSize, pixLZ, c);
-                float3 RIGHT    = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2( 1,  0) * c.ViewportPixelSize, pixRZ, c);
-                float3 TOP      = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2( 0, -1) * c.ViewportPixelSize, pixTZ, c);
-                float3 BOTTOM   = XeGTAO_ComputeViewspacePosition(normalizedScreenPos + float2( 0,  1) * c.ViewportPixelSize, pixBZ, c);
-                viewspaceNormal = XeGTAO_CalculateNormal(edgesLRTB, CENTER, LEFT, RIGHT, TOP, BOTTOM);
-            }
-            // return float4(viewspaceNormal.xyz * 0.5 + 0.5, 1);
-            // ao *= max3(viewspaceNormal.xyz) * 0.0001; // debug test perf (nearly free)
-
-            // Joint Bilateral Upsample
-            // https://github.com/BarbatosBachiko/Reshade-Shaders/blob/2a68ea7f2c22620f0ef93c19ebf1b7094b897747/Shaders/BaBa_XeGTAO.fx#L536
-            float ao = 1.0; // accumulator
-            {
-                float highDepth = viewspaceZ;
-                float3 highNormal = viewspaceNormal;
-
-                float sumAO = 0.0;
-                float sumWeight = 0.0;
-
-                float2 baseUV = uv;
-
-                float depth_weight_factor = /* viewspaceZ * */ 100;
-
-                // 3x3
-                [unroll] for (int x = -1; x <= 1; x++)
+                [unroll] for (int y = -1; y <= 1; y++)
                 {
-                    [unroll] for (int y = -1; y <= 1; y++)
-                    {                        
-                        float2 sampleUV = uv + float2(x,y) * (viewportPixelSize * 2); // offset (2x of viewport res moves 1x half res)
+                    float2 sampleUV = baseUV + float2(x, y) * (viewportPixelSize * 2); // offset (2x of viewport res moves 1x half res)
 
-                        float sampleAO = tAO.SampleLevel(sPoint, sampleUV, 0).x; // ao at offset //TODO: potential cut down sample calls by packing both AO and normals? but depth needs to be float...
-                        float3 lowNormal = NormalsDenormalize(tHalfNormals.SampleLevel(sPoint, sampleUV, 0).xyz); // half res normals at offset
-                        float lowDepth = tHalfDepth16.SampleLevel(sPoint, sampleUV, 0).x; // half res depth at offset
-                        
-                        // crazy maths for weights
-                        float wDepth = exp2(-abs(highDepth - lowDepth) * depth_weight_factor);
-                        float dotN = max(0.0, dot(highNormal, lowNormal));
-                        float wNormal = pow(dotN, 16.0);
-                        float wSpatial = exp2(-0.5 * float(x * x + y * y));
+                    float sampleAO = tAO.SampleLevel(sPoint, sampleUV, 0).x; // ao at offset //TODO: potential cut down sample calls by packing both AO and normals? but depth needs to be float...
 
-                        float weight = wDepth * wNormal * wSpatial;
-                        sumAO += sampleAO * weight;
-                        sumWeight += weight;
+                    float3 lowNormal = NormalsDenormalize(tHalfNormals.SampleLevel(sPoint, sampleUV, 0).xyz); // half res normals at offset
+                    float lowDepth = tHalfDepth16.SampleLevel(sPoint, sampleUV, 0).x; // half res depth (viewspace already) at offset
+                    
+                    // crazy maths for weights
+                    float wDepth = exp2(-abs(highDepth - lowDepth) * depth_weight_factor);
+                    float dotN = max(0.0, dot(highNormal, lowNormal));
+                    // float wNormal = pow(dotN, 16.0);
+                    float wNormal = dotN; wNormal *= wNormal; wNormal *= wNormal; // pow(dotN, 4)
+                    float wSpatial = exp2(-0.5 * float(x * x + y * y));
 
-                        if (x == 0 && y == 0) ao = sampleAO; // center, should unroll
-                    }
+                    float weight = wDepth * wNormal * wSpatial;
+                    sumAO += sampleAO * weight;
+                    sumWeight += weight;
+
+                    if (x == 0 && y == 0) ao = sampleAO; // center, should unroll
                 }
-
-                ao = (sumWeight >= 1e-6) ? (sumAO / sumWeight) : ao;
             }
-        #endif
+
+            if (sumWeight >= 1e-6) // div safe
+            {
+                ao = sumAO / sumWeight;
+                // ao = 0; // debug test
+            } else {
+                // ao = 1; // debug test
+            }
+        }
     #else
         float ao = tAO.SampleLevel(sPoint, uv, 0).x;
     #endif
@@ -1339,54 +1480,61 @@ float4 apply_ps(float4 sv_pos : SV_Position0) : SV_Target0
 
     // return float4(ao.xxx, 1);
 
-#if XE_GTAO_DEBUG_NORMALS == 1
+#if XEGTAO_DEBUG_NORMALS == 1
     float3 x = tHalfNormals.SampleLevel(sPoint, uv, 0).xyz;
     x = NormalsDenormalize(x);
     x = x * 0.5 + 0.5;
-    color.w = 1;
-#elif XE_GTAO_DEBUG_DEPTH == 1
-    // float d = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(tFullDepth32.SampleLevel(sPoint, uv, 0).x));
-    float d = tHalfDepth16.SampleLevel(sPoint, uv, DEVELOPMENT ? floor(DVS10 * XE_GTAO_DEPTH_MIP_LEVELS) : 0).x;
+    // color.w = 1;
+#elif XEGTAO_DEBUG_DEPTH == 1
+    float dFull = XeGTAO_ClampDepth(XeGTAO_ScreenSpaceToViewSpaceDepth(tFullDepth32.SampleLevel(sPoint, uv, 0).x));
+    float dHalf = tHalfDepth16.SampleLevel(sPoint, uv, DEVELOPMENT ? floor((1-DVS10) * XE_GTAO_DEPTH_MIP_LEVELS) : 0).x;
+    float d = uv.x < 0.5 ? dFull : dHalf;
     // d = 0.1 * d;
     d = d / ((d / 2) + 1);
     // d *= color.w;
     d = max(0, d);
     float3 x = d;
-    color.w = 1;
+    // color.w = 1;
 #else
-    // color
-    float3 x = color.xyz;
-    x = pow(x, 2.2); //gamma decode
+//     #if CUSTOM_MSAA == 0
+//         // color
+//         float3 x = color.xyz;
+//         x = pow(x, 2.2); //gamma decode
+// 
+//         // scale to ambient (biggest offender: Tokyo Teddy Bear)
+//         float aLuma = GetLuminance(g_shadow_ambient.xyz) /* * g_shadow_ambient.w */;
+//         float bLuma = GetLuminance(g_shadow_ambient1.xyz) /* * g_shadow_ambient1.w */; //w is usally 0
+//         float ambientLuma = max(aLuma, bLuma);
+//         // return float4((ambientLuma - DVS1).xxx, 1);
+// 
+//         ambientLuma = max(ambientLuma, 0.0001); //safe
+//         ambientLuma = pow(ambientLuma, 2.2); //gamma decode
+//         ambientLuma = 1 / ambientLuma; //compute scale
+//         x /= ambientLuma; //ambient scale
+// 
+//         // reduce ao for brighter color
+//         float l = GetLuminance(x);
+//         l *= l; //curved
+//         l *= LUMINANCE_DODGE;
+//         ao = remap(ao, 0, 1, l, 1);
+//         ao = saturate(ao);
+// 
+//         x = pow(ao, 1 / 2.2).xxx;
+// 
+//         // x *= ao; //apply
+//         // x *= ambientLuma; //ambient scale inverse
+//         // x = pow(x, 1.0 / 2.2); //gamma encode
+//     #else
+        float3 x = pow(ao, 1 / 2.2).xxx; // gamma multiply blended
+//     #endif
 
-    // scale to ambient (biggest offender: Tokyo Teddy Bear)
-    float aLuma = GetLuminance(g_shadow_ambient.xyz) /* * g_shadow_ambient.w */;
-    float bLuma = GetLuminance(g_shadow_ambient1.xyz) /* * g_shadow_ambient1.w */; //w is usally 0
-    float ambientLuma = max(aLuma, bLuma);
-    // return float4((ambientLuma - DVS1).xxx, 1);
-
-    ambientLuma = max(ambientLuma, 0.0001); //safe
-    ambientLuma = pow(ambientLuma, 2.2); //gamma decode
-    ambientLuma = 1 / ambientLuma; //compute scale
-    x /= ambientLuma; //ambient scale
-
-    // reduce ao for brighter color
-    float l = GetLuminance(x);
-    l *= l; //curved
-    l *= LUMINANCE_DODGE;
-    ao = remap(ao, 0, 1, l, 1);
-    ao = saturate(ao);
-
-    x *= ao; //apply
-    x *= ambientLuma; //ambient scale inverse
-    x = pow(x, 1.0 / 2.2); //gamma encode
-
-#if XE_GTAO_DEBUG_AO == 1
+#if XEGTAO_DEBUG_AO == 1
     x = ao;
-    color.w = 1;
+    // color.w = 1;
 #endif
 #endif
 
-    return float4(x, color.w);
+    return float4(x, 1/* color.w */);
 }
 
 #endif // __XE_GTAO_HLSLI__

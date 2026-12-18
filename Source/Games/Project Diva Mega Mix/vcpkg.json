@@ -1,0 +1,8 @@
+{
+  "name": "project-diva-mega-mix-luma",
+  "version-string": "1.0.0",
+  "dependencies": [
+    "detours"
+  ],
+  "builtin-baseline": "e60236ee051183f1122066bee8c54a0b47c43a60"
+}

@@ -1,3 +1,5 @@
+// tonemap_ycc_exponent_composite_back
+
 // ---- Created with 3Dmigoto v1.3.16 on Sat Aug 09 22:32:43 2025
 cbuffer ToneMap : register(b1)
 {
@@ -90,19 +92,17 @@ void main(
   colorUntonemapped = r0.xyz;
   // o0.xyz = colorUntonemapped; return; // debug
 
-  //composite sprites that was rendered before this (complex)
+  // "composite back" / pre sprites
   {
     r1.xyz = g_textures_6_.Sample(g_samplers_6__s, v1.xy).xyz; //color
     #if CUSTOM_TESTBGSPRITES == 2
       r1.xyz = 0;
     #endif
     float3 colorSprites = r1.xyz;
+    r1.xyz = saturate(r1.xyz); // originally unorm tex, NaNs if > 1 from following stuff
 
-    r1.xyz = saturate(r1.xyz); //clamp SDR (a must, else becomes black by compositing onto color)
-
-    //luma inverse tonemap (up to ~400@203)
-    r2.xyz = float3(0.959999979,0.959999979,0.959999979) * r1.xyz;
-    r1.y = dot(r2.xyz, float3(0.300000012,0.589999974,0.109999999));
+    r2.xyz = float3(0.959999979,0.959999979,0.959999979) * r1.xyz; // safe
+    r1.y = dot(r2.xyz, float3(0.300000012,0.589999974,0.109999999)); // y
 
     r1.w = log2(abs(r1.y));
     r1.w = g_tone_offset.w * r1.w;
@@ -113,13 +113,13 @@ void main(
     r2.y = log2(r1.w);
     r1.w = r2.x ? r2.y : r1.w;
 
-    r2.z = v3.w * r1.w; //sprites exposure?
+    r2.z = v3.w * r1.w; // sprites exposure?
     r1.w = r1.y * 2 + -1;
     r1.w = max(0, r1.w);
 
-    r1.w = r1.w * r1.w; //bruh
-    r1.w = r1.w * r1.w; //bruh
-    r1.w = r1.w * r1.w; //bruh
+    r1.w = r1.w * r1.w;
+    r1.w = r1.w * r1.w;
+    r1.w = r1.w * r1.w;
     r1.w = -r1.w * r1.w + 1;
 
     r1.xz = r1.xz * float2(0.959999979,0.959999979) + -r1.yy;
@@ -135,7 +135,7 @@ void main(
     r0.w = min(1, r0.w);
     r1.x = 1 + -r0.w;
     // r0.xyz = r2.xwy * r1.xxx + r0.xyz; //sprite * mask + 3d?
-    Tonemap_SaveSprites(r2.xwy, r1.x, r0.xyz, colorUntonemapped);
+    Tonemap_ResolvePreSprite(r2.xwy, r1.x, r0.xyz, colorUntonemapped);
   }
 
   //linear colorU
@@ -159,7 +159,7 @@ void main(
   }
   // o0.xyz = r0.xyz; return; // debug
 
-  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_/* , g_tone_offset */);
+  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, g_tone_scale, g_tone_offset, false);
   // o0.xyz = r0.xyz; return; // debug
 
   //fade

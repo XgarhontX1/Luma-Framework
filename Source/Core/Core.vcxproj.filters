@@ -262,6 +262,12 @@ ative_resource.hpp">
     <ClInclude Include="utils\depth_guard.hpp">
       <Filter>Utils</Filter>
     </ClInclude>
+	<ClInclude Include="utils\fps_limit.hpp">
+      <Filter>Utils</Filter>
+    </ClInclude>
+	 <ClInclude Include="utils\fps_limit.cpp">
+      <Filter>Utils</Filter>
+    </ClInclude>
     <ClInclude Include="interop\D3D12Interop.h">
       <Filter>Interop</Filter>
     </ClInclude>
