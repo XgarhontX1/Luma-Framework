@@ -1,8 +1,8 @@
 #ifndef __COMMON_HLSL__
 #define __COMMON_HLSL__
 
-//CUSTOM_SDR_1 defs
-#if CUSTOM_SDR_1 == 1
+//CUSTOM_SDR defs
+#if CUSTOM_SDR == 1
   #ifdef CUSTOM_GAMMACORRECT22
     #undef CUSTOM_GAMMACORRECT22
   #endif
@@ -68,7 +68,5 @@
 #define HDR_SHOULDERSTART GS.TonemapperRolloffStart / GamePaperWhiteNits
 #define HDR_MAXEXPECTED GS.TonemapperMaxExpected / GamePaperWhiteNits
 #define HDR_STOPS log2(HDR_PEAK)
-
-#define LUT_CACHE_OUTPUT_SIZE 2048 // remember CPU-side too!
 
 #endif

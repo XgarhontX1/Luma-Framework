@@ -101,9 +101,9 @@ void main(
   colorUntonemapped = DecodeIntermediate(max(0, colorUntonemapped));
 
   //tonemap
-  r0.xyz = /* saturate */(r0.xyz * g_tone_scale.xyz + g_tone_offset.xyz);
-  
-  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, true);
+  // r0.xyz = /* saturate */(r0.xyz * g_tone_scale.xyz + g_tone_offset.xyz);
+
+  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, g_tone_scale, g_tone_offset, true);
 
   //fade + out
   r1.x = cmp(0 < g_fade_color.w);

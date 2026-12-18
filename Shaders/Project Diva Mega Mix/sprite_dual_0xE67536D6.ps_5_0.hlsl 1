@@ -16,27 +16,6 @@ Texture2D<float4> g_overlay_dest_texture : register(t2);
 #define cmp -
 #include "./common1.hlsl"
 
-float Check() {
-  //ignore bg sprites
-  if (!TonemapInfo::GetDrawnFinal(GS.TonemapInfo) || !TonemapInfo::GetDrawnHPBarDelta(GS.TonemapInfo)) return 1;
-
-  //size
-  float w;
-  float h;
-  g_textures_0_.GetDimensions(w, h);
-
-  if (
-    // progress bar 
-    (
-      w == 2048.f && h == 64.f 
-      && CheckCustom(g_textures_0_.Load(int3(0,  9, 0), 0).xyz, 0.f, 0.f)
-      && CheckCustom(g_textures_0_.Load(int3(0, 10, 0), 0).xyz, 1.f, 0.f)
-    )
-  ) return GS.HUDBrightnessProgressBar;
-
-  return 1;
-}
-
 //progress bar
 //swipe note arrow/clock hand
 void main(
@@ -110,9 +89,8 @@ void main(
   }
   o0.xyzw = r2.xyzw;
 
-#if CUSTOM_HUDBRIGHTNESS > 0
-  o0.xyz *= Check();
-#endif
+  o0 = max(0, o0);
+  o0.w = min(o0.w, 1);
 
   return;
 }

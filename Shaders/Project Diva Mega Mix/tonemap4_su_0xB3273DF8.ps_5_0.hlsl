@@ -95,7 +95,7 @@ void main(
   #if CUSTOM_TESTBGSPRITES == 2
     r1.xyz = 0;
   #endif
-  r1.xyz = saturate(r1.xyz);
+  r1.xyz = saturate(r1.xyz); // originally unorm tex, NaNs if > 1 from following stuff
   
   r2.xyz = float3(0.959999979,0.959999979,0.959999979) * r1.xyz;
   r1.y = dot(r2.xyz, float3(0.300000012,0.589999974,0.109999999));
@@ -126,7 +126,7 @@ void main(
   r0.w = r1.w ? 1 : r0.w;
   r1.x = 1 + -r0.w;
   // r0.xyz = r2.xwy * r1.xxx + r0.xyz;
-  Tonemap_SaveSprites(r2.xwy, r1.x, r0.xyz, colorUntonemapped);
+  Tonemap_ResolvePreSprite(r2.xwy, r1.x, r0.xyz, colorUntonemapped);
   
   colorUntonemapped = DecodeIntermediate(max(0, colorUntonemapped));
 
@@ -145,7 +145,7 @@ void main(
 
   Tonemap_ResolveComplexWithExposure(r0.xyz, colorUntonemapped, v3);
 
-  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_);
+  r0.xyz = Tonemap_Do(colorUntonemapped, r0.xyz, v1.xy, g_textures_0_, g_tone_scale, g_tone_offset, false);
 
   //fade + out
   r1.x = cmp(0 < g_fade_color.w);

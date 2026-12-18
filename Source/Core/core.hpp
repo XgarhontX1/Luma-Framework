@@ -205,8 +205,10 @@
 #include "utils/resource.hpp"
 #include "utils/draw.hpp"
 #include "utils/system.h"
-
-#include <IconsFontAwesome6.h>
+#include "utils/fps_limit.hpp"
+ 
+//#include <IconsFontAwesome6.h>
+#include "..\..\External\Fonts\FontAwesome\IconsFontAwesome6.h" // TODO: bruh 
 #define ICON_FK_CANCEL ICON_FA_XMARK
 #define ICON_FK_OK ICON_FA_CHECK
 #define ICON_FK_PLUS ICON_FA_PLUS
@@ -9337,11 +9339,11 @@ namespace
       const char* name)              // Unique ID string for ImGui, and ReShade serialization
    {
       bool edited = false;
+      int id = static_cast<int>(reinterpret_cast<uintptr_t>(name)); // Hacky, but it will do, almost certainly
+      ImGui::PushID(id); // InvisibleButton must need ID also
       ImGui::SameLine();
       if (value != default_value)
       {
-         int id = static_cast<int>(reinterpret_cast<uintptr_t>(name)); // Hacky, but it will do, almost certainly
-         ImGui::PushID(id);
          if (ImGui::SmallButton(ICON_FK_UNDO))
          {
             value = default_value;
@@ -9354,7 +9356,6 @@ namespace
                }
             }
          }
-         ImGui::PopID();
       }
       else // Draw a disabled placeholder so layout stays consistent
       {
@@ -9364,6 +9365,7 @@ namespace
          size.y += style.FramePadding.y;
          ImGui::InvisibleButton("", ImVec2(size.x, size.y));
       }
+      ImGui::PopID();
       return edited;
    }
 

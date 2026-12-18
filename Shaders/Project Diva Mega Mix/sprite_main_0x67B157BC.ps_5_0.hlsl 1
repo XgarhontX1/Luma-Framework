@@ -1,0 +1,36 @@
+// ---- Created with 3Dmigoto v1.3.16 on Sun Aug 31 23:17:54 2025
+
+SamplerState g_sampler_s : register(s0);
+Texture2D<float4> g_texture : register(t0);
+
+
+// 3Dmigoto declarations
+#define cmp -
+#include "./common1.hlsl"
+
+void main(
+  float4 v0 : SV_POSITION0,
+  float4 v1 : COLOR0,
+  float2 v2 : TEXCOORD0,
+  out float4 o0 : SV_Target0)
+{
+  float4 r0,r1,r2;
+  uint4 bitmask, uiDest;
+  float4 fDest;
+
+  r0.xy = g_texture.SampleLevel(g_sampler_s, v2.xy, 0).yx;  
+  r1.w = r0.x;
+  r2.xy = g_texture.SampleLevel(g_sampler_s, v2.xy, 1).xy;
+  r0.xz = r2.yx * float2(1.00392163,1.00392163) + float2(-0.503929257,-0.503929257);
+
+  r1.x = dot(float2(1.57480001,1), r0.xy);
+  r1.y = dot(float3(-0.468100011,1,-0.187299997), r0.xyz);
+  r1.z = dot(float2(1,1.8556), r0.yz);
+
+  o0.xyzw = v1.xyzw * r1.xyzw;
+
+  o0 = max(0, o0);
+  o0.w = min(o0.w, 1);
+
+  return;
+}

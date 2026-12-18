@@ -2,8 +2,9 @@
 #include "./Includes/Common.hlsl"
 #define cmp -
 
-SamplerState g_sampler_s : register(s0);
+SamplerState g_sampler_s : register(s0); // min/mag linear, mip point
 Texture2D<float4> g_texture : register(t0);
+Texture2D<float4> g_texture_blurred : register(t1);
 
 //////////////////////////////////////////////////
 
@@ -51,9 +52,45 @@ void pre_sss(
 
 //////////////////////////////////////////////////
 
+cbuffer BlurSizes : register(b5)
+{
+  float2 size_down_inv;
+  int mip_to_sample; // unused, besides padding
+  float p0;
+};
+
+float4 Sample9Tent(float2 uv, float2 pixelSize)
+{
+  // 9-tap tent filter
+  float4 duv = pixelSize.xyxy * float4(1, 1, -1, 0);
+  float4 acc;
+  
+  acc =  g_texture.SampleLevel(g_sampler_s, uv - duv.xy, 99)    ;
+  acc += g_texture.SampleLevel(g_sampler_s, uv - duv.wy, 99) * 2;
+  acc += g_texture.SampleLevel(g_sampler_s, uv - duv.zy, 99)    ;
+  acc += g_texture.SampleLevel(g_sampler_s, uv + duv.zw, 99) * 2;
+  acc += g_texture.SampleLevel(g_sampler_s, uv         , 99) * 4;
+  acc += g_texture.SampleLevel(g_sampler_s, uv + duv.xw, 99) * 2;
+  acc += g_texture.SampleLevel(g_sampler_s, uv + duv.zy, 99)    ;
+  acc += g_texture.SampleLevel(g_sampler_s, uv + duv.wy, 99) * 2;
+  acc += g_texture.SampleLevel(g_sampler_s, uv + duv.xy, 99)    ;
+  
+  return acc / 16;
+}
+
+void sss_blur(
+  float4 v0: SV_POSITION0, // pixel position
+  float2 v1: TEXCOORD0,    // uv center
+  out float4 o0: SV_Target0)
+  {
+  o0 = Sample9Tent(v1.xy, size_down_inv);
+}
+
+//////////////////////////////////////////////////
+
 cbuffer Quad : register(b0)
 {
-  float4 g_texcoord_modifier : packoffset(c0); // (unused)
+  float4 g_texcoord_modifier : packoffset(c0); // (for vs)
   // 0.5
   // -0.5
   // 0.5
@@ -268,39 +305,19 @@ cbuffer GaussianCoef : register(b1)
   // (continues with unused 0s)
 }
 
-// // get interpolated kernel weight (AI fart)
-// float3 CoefAt(int dx, int dy) { return log2(max(g_coef[6 * dy + dx].xyz, 1e-30)); } // log curved, safe
-// float3 KernelW(float2 o) // o in original-texel units
-// {
-//     // 5 sets of 5
-//     o = min(abs(o), 5.0);
-//     int2 i0 = min((int2)floor(o), 4);
-// 
-//     // TODO: this is horrible perf not unrolled
-//     float2 f = o - i0;
-//     float3 a = lerp(CoefAt(i0.x, i0.y),     CoefAt(i0.x + 1, i0.y),     f.x);
-//     float3 b = lerp(CoefAt(i0.x, i0.y + 1), CoefAt(i0.x + 1, i0.y + 1), f.x);
-//     return exp2(lerp(a, b, f.y));
-// }
-// 
-// float3 KernelWNearest(float2 o)
-// {
-//     // 5 sets of 5
-//     o = min(o, 5.0); // no abs
-//     int2 i0 = min((int2)floor(o), 4);
-// 
-//     return g_coef[6 * i0.y + i0.x].xyz;
-// }
-
 float4 SampleSSSInternal(float2 uv) {
-  return g_texture.SampleLevel(g_sampler_s, uv, 99); // forces lowest mipmap
+#if SSS0_NOT_NATIVE_SHADER == 0
+  return g_texture_blurred.SampleLevel(g_sampler_s, uv, 99); // forces lowest mipmap
+#else
+  return g_texture.SampleLevel(g_sampler_s, uv, 0); // highest mipmap
+#endif
 }
 void SampleSSS(float2 uv, float2 uvCenter, float2 radius, float3 w, inout float3 aC, inout float3 aW)
 {
-    float4 s = SampleSSSInternal(uvCenter + uv * radius);
-    float3 ws = w * s.w; // tinted weight * SSS intensity
-    aC += s.xyz * ws;
-    aW += ws;
+  float4 s = SampleSSSInternal(uvCenter + uv * radius); 
+  float3 ws = w * s.w; // tinted weight * SSS intensity
+  aC += s.xyz * ws;
+  aW += ws;
 }
 
 // AI fart: appox in-between weights
@@ -333,82 +350,11 @@ void sss0(
   // radius
   r1.xy = g_param.zw * g_texel_size.xy * GS.SSSRadius; // scaling this up makes SSS wider & more apparent
 
-#if SSS0_NOT_NATIVE_SHADER == 0 && CUSTOM_SSS_HQBLUR == 1
+#if SSS0_NOT_NATIVE_SHADER == 0 && CUSTOM_SSS_HQBLUR > 0
   // accumulators: color and weight
   float3 centerW = g_coef[0].xyz + 1e-5; // safe
   float3 aC = r0.xyz * centerW;
   float3 aW = centerW;
-
-  // loops
-//   const float subsamples = 2; // within the 5 taps, how many sub-samples? // TODO: this becomes disgusting n^2!!! consider downsample blur, but then we'll lose shadowmap quality... AHHHH
-//   [unroll] for (float y = -5 * subsamples; y <= 5 * subsamples; y++)
-//   {
-//     [unroll] for (float x = -5 * subsamples; x <= 5 * subsamples; x++)
-//     {
-//       if (x == 0 && y == 0) continue; // skip center
-// 
-//       // sub-sample
-//       float2 o = float2(x, y) / subsamples;
-// 
-//       // weight for sub-sample
-//       float3 w = KernelW(o);
-//       if (max(w.x, max(w.y, w.z)) < 1e-5) continue; // skip low weights
-// 
-//       // sample
-//       float4 s = g_texture.SampleLevel(g_sampler_s, v1 + o * r1.xy, 0);
-// 
-//       // accumulate
-//       float3 ws = w * s.w; // tinted weight * SSS intensity
-//       aC += s.xyz * ws;
-//       aW += ws;
-//   }
-
-//   // TODO: this is not like vanilla
-//   [unroll] for (float y = 0; y <= 5; y++)
-//   {
-//     [unroll] for (float x = 0; x <= 5; x++)
-//     {
-//       if (x == 0 && y == 0) continue; // skip center
-// 
-//       // sub-sample
-//       float2 o = float2(x, y);
-// 
-//       // weight for sub-sample
-//       float3 w = KernelWNearest(o);
-//       w /= GS.SSSRadius;
-//       if (max(w.x, max(w.y, w.z)) < 1e-5) continue; // skip low weights
-// 
-//       // samples
-//       SampleSSS(float2( o.x,  o.y), v1, r1.xy, w, aC, aW);
-//       SampleSSS(float2(-o.x, -o.y), v1, r1.xy, w, aC, aW);
-//       SampleSSS(float2( o.x, -o.y), v1, r1.xy, w, aC, aW);
-//       SampleSSS(float2(-o.x,  o.y), v1, r1.xy, w, aC, aW);
-// 
-//       // "in-between" samples
-//       #if 0
-//         const float2 s0 = r1.xy * 0.5;
-//         const float3 w0 = w * 0.22;
-//         SampleSSS(float2( o.x,  o.y), v1, s0, w0, aC, aW);
-//         SampleSSS(float2(-o.x, -o.y), v1, s0, w0, aC, aW);
-//         SampleSSS(float2( o.x, -o.y), v1, s0, w0, aC, aW);
-//         SampleSSS(float2(-o.x,  o.y), v1, s0, w0, aC, aW);
-//       #elif 0
-//         const float2 s0 = r1.xy * 2;
-//         const float3 w0 = w * 0.66;
-//         SampleSSS(float2( o.x,  o.y), v1, s0, w0, aC, aW);
-//         SampleSSS(float2(-o.x, -o.y), v1, s0, w0, aC, aW);
-//         SampleSSS(float2( o.x, -o.y), v1, s0, w0, aC, aW);
-//         SampleSSS(float2(-o.x,  o.y), v1, s0, w0, aC, aW);
-// 
-//         const float2 s1 = r1.xy * 3;
-//         const float3 w1 = w * 0.33;
-//         SampleSSS(float2( o.x,  o.y), v1, s1, w1, aC, aW);
-//         SampleSSS(float2(-o.x, -o.y), v1, s1, w1, aC, aW);
-//         SampleSSS(float2( o.x, -o.y), v1, s1, w1, aC, aW);
-//         SampleSSS(float2(-o.x,  o.y), v1, s1, w1, aC, aW);
-//       #endif
-//     }
-//   }
 
   // AI fart: appox in-between weights
   float3 L1 = log2(max(g_coef[1].xyz, 1e-30)); // log curved
@@ -418,28 +364,35 @@ void sss0(
   gD1 = (L3 - L1) / 8.0;
   gD2 = ((L5 - L3) / 16.0 - gD1) / 24.0;
 
-  /* [unroll] */ for (int y = 0; y <= 5; y++)
-  /* [unroll] */ for (int x = 0; x <= 5; x++)
+#if CUSTOM_SSS_HQBLUR > 1
+  [unroll]
+#endif
+  for (int y = 0; y <= 5; y++)
   {
-    if (x == 0 && y == 0) continue;
-    float3 g = g_coef[6 * y + x].xyz; // weight
-    if (max(g.x, max(g.y, g.z)) < 1e-5) continue; // skip low weights
-    float3 corr = min(g / max(FitW(x * x + y * y), 1e-30), 4.0); // pin fit to table at the cell center
-
-    for (int sy = -1; sy <= 1; sy += 2)
-    for (int sx = -1; sx <= 1; sx += 2)
+#if CUSTOM_SSS_HQBLUR > 1
+    [unroll] 
+#endif
+    for (int x = 0; x <= 5; x++)
     {
-      if ((x == 0 && sx < 0) || (y == 0 && sy < 0)) continue; // skip same sample
-      for (int b = -1; b <= 1; b += 2)
-      for (int a = -1; a <= 1; a += 2)
+      if (x == 0 && y == 0) continue;
+      float3 g = g_coef[6 * y + x].xyz; // weight
+      if (max(g.x, max(g.y, g.z)) < 1e-5) continue; // skip low weights
+      float3 corr = min(g / max(FitW(x * x + y * y), 1e-30), 4.0); // pin fit to table at the cell center
+
+      for (int sy = -1; sy <= 1; sy += 2)
+      for (int sx = -1; sx <= 1; sx += 2)
       {
-        float2 p = float2(sx * x + a * 0.25, sy * y + b * 0.25);
-        float3 w = FitW(dot(p, p)) * corr * 0.25;
-        SampleSSS(p, v1, r1.xy, w, aC, aW);
+        if ((x == 0 && sx < 0) || (y == 0 && sy < 0)) continue; // skip same sample
+        for (int b = -1; b <= 1; b += 2)
+        for (int a = -1; a <= 1; a += 2)
+        {
+          float2 p = float2(sx * x + a * 0.25, sy * y + b * 0.25);
+          float3 w = FitW(dot(p, p)) * corr * 0.25;
+          SampleSSS(p, v1, r1.xy, w, aC, aW);
+        }
       }
     }
   }
-
   aC /= aW; // normalize
   o0.xyz = aC * g_color.xyz; // tint
 #else

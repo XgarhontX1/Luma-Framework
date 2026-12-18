@@ -5,6 +5,7 @@
 #include "../External/stb/stb_image.h"
 
 #include "utils/system.cpp"
+#include "utils/fps_limit.cpp"
 
 #include "interop/D3D12Interop.cpp"
 #include "spoofing/DXGIHooks.cpp"

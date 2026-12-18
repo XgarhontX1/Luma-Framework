@@ -27,6 +27,8 @@
 #include "utils/log.hpp"
 #include "utils/modules.hpp"
 
+#include "utils/fps_limit.hpp"
+
 using Microsoft::WRL::ComPtr;
 
 namespace Luma {
@@ -517,6 +519,7 @@ HRESULT STDMETHODCALLTYPE Present(IDXGISwapChain* swapchain, UINT sync_interval,
    DXGI::EnterPresent();
    Utils::DepthGuard guard(present_depth);
    const DXGI::Prologue prologue = IsGamePresent(guard, flags, swapchain) ? DXGI::PresentPrologue(swapchain, sync_interval, flags) : DXGI::Prologue{};
+   if (prologue.ran && prologue.is_game) Luma::Utils::Limiter::PrePresent(); // MegaMix+
    const HRESULT result = CallRuntime(original_present, swapchain, sync_interval, flags);
    DXGI::PresentEpilogue(swapchain, prologue, result);
    return result;

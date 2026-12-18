@@ -1,0 +1,377 @@
+// ---- Created with 3Dmigoto v1.3.16 on Tue Sep 02 15:46:05 2025
+// sss_skins sss_skinas
+
+cbuffer Shader : register(b0)
+{
+  uint4 g_shader_flags : packoffset(c0);
+}
+
+cbuffer Scene : register(b1)
+{
+  float4 g_irradiance_r_transforms[4] : packoffset(c0);
+  float4 g_irradiance_g_transforms[4] : packoffset(c4);
+  float4 g_irradiance_b_transforms[4] : packoffset(c8);
+  float4 g_light_env_stage_diffuse : packoffset(c12);
+  float4 g_light_env_stage_specular : packoffset(c13);
+  float4 g_light_env_chara_diffuse : packoffset(c14);
+  float4 g_light_env_chara_ambient : packoffset(c15);
+  float4 g_light_env_chara_specular : packoffset(c16);
+  float4 g_light_env_reflect_diffuse : packoffset(c17);
+  float4 g_light_env_reflect_ambient : packoffset(c18);
+  float4 g_light_env_reflect_specular : packoffset(c19);
+  float4 g_light_env_proj_diffuse : packoffset(c20);
+  float4 g_light_env_proj_specular : packoffset(c21);
+  float4 g_light_env_proj_position : packoffset(c22);
+  float4 g_light_stage_dir : packoffset(c23);
+  float4 g_light_stage_diff : packoffset(c24);
+  float4 g_light_stage_spec : packoffset(c25);
+  float4 g_light_chara_dir : packoffset(c26);
+  float4 g_light_chara_spec : packoffset(c27);
+  float4 g_light_chara_luce : packoffset(c28);
+  float4 g_light_chara_back : packoffset(c29);
+  float4 g_light_face_diff : packoffset(c30);
+  float4 g_chara_color0 : packoffset(c31);
+  float4 g_chara_color1 : packoffset(c32);
+  float4 g_chara_f_dir : packoffset(c33);
+  float4 g_chara_f_ambient : packoffset(c34);
+  float4 g_chara_f_diffuse : packoffset(c35);
+  float4 g_chara_tc_param : packoffset(c36);
+  float4 g_fog_depth_color : packoffset(c37);
+  float4 g_fog_height_params : packoffset(c38);
+  float4 g_fog_height_color : packoffset(c39);
+  float4 g_fog_bump_params : packoffset(c40);
+  float4 g_fog_state_params : packoffset(c41);
+  float4 g_normal_tangent_transforms[3] : packoffset(c42);
+  float4 g_esm_param : packoffset(c45);
+  float4 g_self_shadow_receivers[6] : packoffset(c46);
+  float4 g_shadow_ambient : packoffset(c52);
+  float4 g_shadow_ambient1 : packoffset(c53);
+  float4 g_framebuffer_size : packoffset(c54);
+  float4 g_light_reflect_dir : packoffset(c55);
+  float4 g_clip_plane : packoffset(c56);
+  float4 g_npr_cloth_spec_color : packoffset(c57);
+  float4 g_view[3] : packoffset(c58);
+  float4 g_view_inverse[3] : packoffset(c61);
+  float4 g_projection_view[4] : packoffset(c64);
+  float4 g_view_position : packoffset(c68);
+  float4 g_light_projection[4] : packoffset(c69);
+  float4 g_light_projection_depth[4] : packoffset(c73);
+  float4 g_foward_z_projection_row2 : packoffset(c77);
+}
+
+cbuffer Batch : register(b2)
+{
+  float4 g_transforms[4] : packoffset(c0);
+  // World * View * Projection
+  // FOV = g_transforms[0].x / g_transforms[1].y and tan() stuff
+  float4 g_worlds[3] : packoffset(c4);
+  float4 g_worlds_invtrans[3] : packoffset(c7);
+  float4 g_worldview[3] : packoffset(c10);
+  float4 g_worldview_inverse[3] : packoffset(c13);
+
+  float4 g_joint[3] : packoffset(c16);
+  float4 g_joint_inverse[3] : packoffset(c19);
+  float4 g_texcoord_transforms[4] : packoffset(c22);
+  float4 g_blend_color : packoffset(c26);
+  float4 g_offset_color : packoffset(c27);
+  float4 g_material_state_diffuse : packoffset(c28);
+  float4 g_material_state_ambient : packoffset(c29);
+  float4 g_material_state_emission : packoffset(c30);
+  float4 g_material_state_shininess : packoffset(c31);
+  float4 g_material_state_specular : packoffset(c32);
+  float4 g_fresnel_coefficients : packoffset(c33);
+  float4 g_texture_color_coefficients : packoffset(c34);
+  float4 g_texture_color_offset : packoffset(c35);
+  float4 g_texture_specular_coefficients : packoffset(c36);
+  float4 g_texture_specular_offset : packoffset(c37);
+  float4 g_shininess : packoffset(c38);
+  float4 g_max_alpha : packoffset(c39);
+  float4 g_morph_weight : packoffset(c40);
+  float4 g_sss_param : packoffset(c41);
+  float4 g_bump_depth : packoffset(c42);
+  float4 g_intensity : packoffset(c43);
+  float4 g_reflect_uv_scale : packoffset(c44);
+  float4 g_shadow_position[2] : packoffset(c45);
+  float4 g_shadow_direction[2] : packoffset(c47);
+  float4 g_shadow_param : packoffset(c49);
+  uint4 g_skip_flags : packoffset(c50);
+}
+/*
+// no skinning
+g_transforms                                                                    0   float4[4]
+g_transforms[0]               2.12441, 1.06898E-06, 0.01474, -0.0069          0   float4
+g_transforms[1]               0.00021, 3.77669, -0.03053, -3.61484            16  float4
+g_transforms[2]               -5.72893E-08, 6.78715E-08, 8.33293E-06, 0.04997 32  float4
+g_transforms[3]               0.00687, -0.00814, -0.99994, 3.68355            48  float4
+g_worlds                                                                        64  float4[3]
+g_worlds[0]                   1.00, 0.00, 0.00, 0.00                          64  float4
+g_worlds[1]                   0.00, 1.00, 0.00, 0.00                          80  float4
+g_worlds[2]                   0.00, 0.00, 1.00, 0.00                          96  float4
+g_worlds_invtrans                                                               112 float4[3]
+g_worlds_invtrans[0]          1.00, 0.00, 0.00, 0.00                          112 float4
+g_worlds_invtrans[1]          0.00, 1.00, 0.00, 0.00                          128 float4
+g_worlds_invtrans[2]          0.00, 0.00, 1.00, 0.00                          144 float4
+g_worldview                                                                     160 float4[3]
+g_worldview[0]                0.99998, 3.99814E-09, 0.00687, -0.00302         160 float4
+g_worldview[1]                0.00006, 0.99997, -0.00814, -0.95689            176 float4
+g_worldview[2]                -0.00687, 0.00814, 0.99994, -3.68355            192 float4
+g_worldview_inverse                                                             208 float4[3]
+g_worldview_inverse[0]        1.00, 0.00, 0.00, 0.00                          208 float4
+g_worldview_inverse[1]        0.00, 1.00, 0.00, 0.00                          224 float4
+g_worldview_inverse[2]        0.00, 0.00, 1.00, 0.00                          240 float4
+g_joint                                                                         256 float4[3]
+g_joint[0]                    0.81204, 0.01725, -0.58333, -0.01676            256 float4
+g_joint[1]                    -0.03141, 0.9994, -0.01419, -0.04359            272 float4
+g_joint[2]                    0.58274, 0.02984, 0.8121, -0.06317              288 float4
+g_joint_inverse                                                                 304 float4[3]
+g_joint_inverse[0]            0.81204, -0.03141, 0.58274, 0.04906             304 float4
+g_joint_inverse[1]            0.01725, 0.9994, 0.02984, 0.04574               320 float4
+g_joint_inverse[2]            -0.58333, -0.01419, 0.8121, 0.04091             336 float4
+g_texcoord_transforms                                                           352 float4[4]
+g_texcoord_transforms[0]      1.00, 0.00, 0.00, 0.00                          352 float4
+g_texcoord_transforms[1]      0.00, 1.00, 0.00, 0.00                          368 float4
+g_texcoord_transforms[2]      1.00, 0.00, 0.00, 0.00                          384 float4
+g_texcoord_transforms[3]      0.00, 1.00, 0.00, 0.00                          400 float4
+g_blend_color                   1.00, 1.00, 1.00, 1.00                          416 float4
+g_offset_color                  0.00, 0.00, 0.00, 0.00                          432 float4
+g_material_state_diffuse        1.00, 1.00, 1.00, 1.00                          448 float4
+g_material_state_ambient        1.00, 1.00, 1.00, 1.00                          464 float4
+g_material_state_emission       0.00, 0.25, 0.45, 1.00                          480 float4
+g_material_state_shininess      0.03571, 0.00, 0.00, 1.00                       496 float4
+g_material_state_specular       0.05, 0.05, 0.05, 0.50                          512 float4
+g_fresnel_coefficients          0.5904, 0.18, 0.00, 0.00                        528 float4
+g_texture_color_coefficients    0.00, 0.00, 0.00, 0.00                          544 float4
+g_texture_color_offset          0.00, 0.00, 0.00, 0.00                          560 float4
+g_texture_specular_coefficients 0.00, 0.00, 0.00, 0.00                          576 float4
+g_texture_specular_offset       0.00, 0.00, 0.00, 0.00                          592 float4
+g_shininess                     20.00, 0.00, 0.00, 0.00                         608 float4
+g_max_alpha                     0.00, 0.00, 0.00, 1.00                          624 float4
+g_morph_weight                  1.00, 0.00, 0.00, 0.00                          640 float4
+g_sss_param                     0.60, 0.00, 0.00, 0.00                          656 float4
+g_bump_depth                    1.00, 1.00, 0.00, 0.00                          672 float4
+g_intensity                     0.00, 1.00, 0.00, 1.00                          688 float4
+g_reflect_uv_scale              0.10, 0.10, 0.00, 0.00                          704 float4
+g_shadow_position                                                               720 float4[2]
+g_shadow_position[0]          -0.00649, 0.84576, -0.04096, 0.00               720 float4
+g_shadow_position[1]          -0.00649, 0.84576, -0.04096, 0.00               736 float4
+g_shadow_direction                                                              752 float4[2]
+g_shadow_direction[0]         0.11747, -0.35522, -0.92737, 0.00               752 float4
+g_shadow_direction[1]         0.11747, -0.35522, -0.92737, 0.00               768 float4
+g_shadow_param                  1.44, 1.00, 0.00, 0.00                          784 float4
+g_skip_flags                    8192, 0, 0, 0                                   800 uint4
+*/
+/*
+// no skinning, obj hovers vertical over time
+g_transforms                                                                    0   float4[4]
+g_transforms[0]               2.12441, 1.06898E-06, 0.01474, -0.0069          0   float4
+g_transforms[1]               0.00021, 3.77669, -0.03053, -5.56649            16  float4
+g_transforms[2]               -5.72893E-08, 6.78715E-08, 8.33293E-06, 0.04997 32  float4
+g_transforms[3]               0.00687, -0.00814, -0.99994, 3.68776            48  float4 // world translation gets applied
+g_worlds                                                                        64  float4[3]
+g_worlds[0]                   1.00, 0.00, 0.00, 0.00                          64  float4
+g_worlds[1]                   0.00, 1.00, 0.00, -0.51676                      80  float4 // translation
+g_worlds[2]                   0.00, 0.00, 1.00, 0.00                          96  float4
+g_worlds_invtrans                                                               112 float4[3]
+g_worlds_invtrans[0]          1.00, 0.00, 0.00, 0.00                          112 float4
+g_worlds_invtrans[1]          0.00, 1.00, 0.00, 0.00                          128 float4
+g_worlds_invtrans[2]          0.00, 0.00, 1.00, 0.00                          144 float4
+g_worldview                                                                     160 float4[3]
+g_worldview[0]                0.99998, 3.99814E-09, 0.00687, -0.00302         160 float4
+g_worldview[1]                0.00006, 0.99997, -0.00814, -1.47363            176 float4
+g_worldview[2]                -0.00687, 0.00814, 0.99994, -3.68776            192 float4
+g_worldview_inverse                                                             208 float4[3]
+g_worldview_inverse[0]        1.00, 0.00, 0.00, 0.00                          208 float4
+g_worldview_inverse[1]        0.00, 1.00, 0.00, 0.51676                       224 float4 // translation
+g_worldview_inverse[2]        0.00, 0.00, 1.00, 0.00                          240 float4
+g_joint                                                                         256 float4[3]
+g_joint[0]                    0.81204, 0.01725, -0.58333, -0.01676            256 float4
+g_joint[1]                    -0.03141, 0.9994, -0.01419, -0.04359            272 float4
+g_joint[2]                    0.58274, 0.02984, 0.8121, -0.06317              288 float4
+g_joint_inverse                                                                 304 float4[3]
+g_joint_inverse[0]            0.81204, -0.03141, 0.58274, 0.04906             304 float4
+g_joint_inverse[1]            0.01725, 0.9994, 0.02984, 0.04574               320 float4
+g_joint_inverse[2]            -0.58333, -0.01419, 0.8121, 0.04091             336 float4
+g_texcoord_transforms                                                           352 float4[4]
+g_texcoord_transforms[0]      1.00, 0.00, 0.00, 0.00                          352 float4
+g_texcoord_transforms[1]      0.00, 1.00, 0.00, 0.00                          368 float4
+g_texcoord_transforms[2]      1.00, 0.00, 0.00, 0.00                          384 float4
+g_texcoord_transforms[3]      0.00, 1.00, 0.00, 0.00                          400 float4
+g_blend_color                   1.00, 1.00, 1.00, 1.00                          416 float4
+g_offset_color                  0.00, 0.00, 0.00, 0.00                          432 float4
+g_material_state_diffuse        1.00, 1.00, 1.00, 1.00                          448 float4
+g_material_state_ambient        1.00, 1.00, 1.00, 1.00                          464 float4
+g_material_state_emission       0.45, 0.45, 0.50, 1.00                          480 float4
+g_material_state_shininess      0.03571, 0.00, 0.00, 1.00                       496 float4
+g_material_state_specular       0.25, 0.25, 0.25, 0.30                          512 float4
+g_fresnel_coefficients          0.00, 0.18, 0.00, 0.00                          528 float4
+g_texture_color_coefficients    0.00, 0.00, 0.00, 0.00                          544 float4
+g_texture_color_offset          0.00, 0.00, 0.00, 0.00                          560 float4
+g_texture_specular_coefficients 0.00, 0.00, 0.00, 0.00                          576 float4
+g_texture_specular_offset       0.00, 0.00, 0.00, 0.00                          592 float4
+g_shininess                     20.00, 0.00, 0.00, 0.00                         608 float4
+g_max_alpha                     0.00, 0.00, 0.00, 1.00                          624 float4
+g_morph_weight                  1.00, 0.00, 0.00, 0.00                          640 float4
+g_sss_param                     0.60, 0.00, 0.00, 0.00                          656 float4
+g_bump_depth                    1.00, 1.00, 0.00, 0.00                          672 float4
+g_intensity                     0.00, 1.00, 0.00, 1.00                          688 float4
+g_reflect_uv_scale              0.10, 0.10, 0.00, 0.00                          704 float4
+g_shadow_position                                                               720 float4[2]
+g_shadow_position[0]          -0.00649, 0.84576, -0.04096, 0.00               720 float4
+g_shadow_position[1]          -0.00649, 0.84576, -0.04096, 0.00               736 float4
+g_shadow_direction                                                              752 float4[2]
+g_shadow_direction[0]         0.11747, -0.35522, -0.92737, 0.00               752 float4
+g_shadow_direction[1]         0.11747, -0.35522, -0.92737, 0.00               768 float4
+g_shadow_param                  1.44, 1.00, 0.00, 0.00                          784 float4
+g_skip_flags                    8192, 0, 0, 0                                   800 uint4
+
+*/
+
+cbuffer Skinning : register(b3)
+{
+  float4 g_joint_transforms[768] : packoffset(c0);
+}
+
+// 3Dmigoto declarations
+#define cmp -
+#include "./Includes/Common.hlsl"
+
+void main(
+  float4 v0 : POSITION0,
+  float3 v1 : NORMAL0,
+  float4 v2 : COLOR0,
+  float4 v3 : TEXCOORD0,
+  float4 v4 : TEXCOORD1,
+  float4 v5 : TEXCOORD4,
+  float4 v6 : TEXCOORD6,
+  float4 v7 : TEXCOORD7,
+  out float4 o0 : SV_POSITION0,
+  out float3 o1 : NORMAL0,
+  out float4 o2 : TEXCOORD0,
+  out float4 o3 : TEXCOORD1,
+  out float4 o4 : TEXCOORD2,
+  out float4 o5 : COLOR0,
+  out float4 o6 : COLOR1)
+{
+  float4 r0,r1,r2,r3,r4,r5,r6;
+  uint4 bitmask, uiDest;
+  float4 fDest;
+
+  // Skinning
+  r0.yw = v6.yz;
+  r1.xyzw = (int4)v7.xyzw; // indices
+  r0.xz = r1.yz;
+  r2.xyz = cmp((int3)r1.yzw == int3(-1,-1,-1));
+  r0.xyzw = r2.xxyy ? float4(0,0,0,0) : r0.xyzw;
+  r3.xyzw = (int4)r0.xxzz + int4(1,2,1,2);
+  r4.xyzw = g_joint_transforms[r3.x].xyzw * r0.yyyy;
+  r1.yz = (int2)r1.xx + int2(1,2);
+  r4.xyzw = g_joint_transforms[r1.y].xyzw * v6.xxxx + r4.xyzw;
+  r4.xyzw = g_joint_transforms[r3.z].xyzw * r0.wwww + r4.xyzw;
+  r2.x = r1.w;
+  r2.y = v6.w;
+  r1.yw = r2.zz ? float2(0,0) : r2.xy;
+  r2.xy = (int2)r1.yy + int2(1,2);
+  r4.xyzw = g_joint_transforms[r2.x].xyzw * r1.wwww + r4.xyzw;
+  r5.y = dot(r4.xyzw, v0.xyzw);
+  r4.y = dot(r4.xyz, v1.xyz);
+  r6.xyzw = g_joint_transforms[r3.y].xyzw * r0.yyyy;
+  r6.xyzw = g_joint_transforms[r1.z].xyzw * v6.xxxx + r6.xyzw;
+  r3.xyzw = g_joint_transforms[r3.w].xyzw * r0.wwww + r6.xyzw;
+  r2.xyzw = g_joint_transforms[r2.y].xyzw * r1.wwww + r3.xyzw;
+  r5.z = dot(r2.xyzw, v0.xyzw);
+  r4.z = dot(r2.xyz, v1.xyz);
+  r2.xyzw = g_joint_transforms[r0.x].xyzw * r0.yyyy;
+  r2.xyzw = g_joint_transforms[r1.x].xyzw * v6.xxxx + r2.xyzw;
+  r0.xyzw = g_joint_transforms[r0.z].xyzw * r0.wwww + r2.xyzw;
+  r0.xyzw = g_joint_transforms[r1.y].xyzw * r1.wwww + r0.xyzw;
+  r5.x = dot(r0.xyzw, v0.xyzw);
+  r4.x = dot(r0.xyz, v1.xyz);
+
+  // Position in clip space
+  r5.w = 1;
+  o0.x = dot(g_transforms[0].xyzw, r5.xyzw);
+  o0.y = dot(g_transforms[1].xyzw, r5.xyzw);
+  o0.z = dot(g_transforms[2].xyzw, r5.xyzw);
+  o0.w = dot(g_transforms[3].xyzw, r5.xyzw);
+
+  // // TAA
+  // float2 jitter;
+  // if (LumaSettings.FrameIndex & 1) jitter = float2(-0.25, -0.25);
+  // else jitter = float2(0.25, 0.25);
+  // jitter.x /= LumaSettings.RenderSize.x;
+  // jitter.y /= LumaSettings.RenderSize.y;
+  // o0.xy += jitter * o0.w;
+
+  // Normal in view space 
+  r0.x = dot(r4.xyz, r4.xyz);
+  r0.x = rsqrt(r0.x);
+  r0.xyz = r4.xyz * r0.xxx;
+  r1.x = dot(g_worlds[0].xyzw, r5.xyzw);
+  r1.y = dot(g_worlds[1].xyzw, r5.xyzw);
+  r1.z = dot(g_worlds[2].xyzw, r5.xyzw);
+  r2.xyz = g_view_position.xyz + -r1.xyz;
+  r0.w = dot(r2.xyz, r2.xyz);
+  r0.w = rsqrt(r0.w);
+  r3.xyz = r2.xyz * r0.www;
+  o3.xyz = r2.xyz;
+  o3.w = 1;
+
+  // View space position 
+  r0.w = dot(r3.xyz, r0.xyz);
+  r2.x = 1.01999998 * r0.w;
+  r0.w = cmp(r0.w < 0);
+  r2.xyz = r3.xyz * -r2.xxx + r0.xyz;
+  r2.w = dot(-r3.xyz, g_light_chara_dir.xyz);
+  o1.xyz = r0.www ? r2.xyz : r0.xyz;
+
+  // Texture coordinates
+  r2.xy = v3.xy;
+  r2.z = 1;
+  o2.x = dot(g_texcoord_transforms[0].xyw, r2.xyz);
+  o2.y = dot(g_texcoord_transforms[1].xyw, r2.xyz);
+  r2.xy = v4.xy;
+  r2.z = 1;
+  o2.z = dot(g_texcoord_transforms[2].xyw, r2.xyz);
+  o2.w = dot(g_texcoord_transforms[3].xyw, r2.xyz);
+
+  if (2 == 0) r0.w = 0; else if (2+10 < 32) {   
+    r0.w = (uint)g_shader_flags.z << (32-(2 + 10)); 
+    r0.w = (uint)r0.w >> (32-2);  
+  } else r0.w = (uint)g_shader_flags.z >> 10;
+
+  // Self shadow receivers
+  r1.w = 1;
+  r2.x = dot(g_self_shadow_receivers[0].xyzw, r1.xyzw);
+  r2.y = dot(g_self_shadow_receivers[1].xyzw, r1.xyzw);
+  r2.z = dot(g_self_shadow_receivers[2].xyzw, r1.xyzw);
+  r3.x = dot(g_self_shadow_receivers[3].xyzw, r1.xyzw);
+  r3.y = dot(g_self_shadow_receivers[4].xyzw, r1.xyzw);
+  r3.z = dot(g_self_shadow_receivers[5].xyzw, r1.xyzw);
+  r1.xyz = r0.www ? r3.xyz : r2.xyz;
+  o4.xy = g_shadow_param.yy * r1.xy;
+  o4.z = r1.z;
+  o4.w = 0.300000012;
+
+  // Self shadow receivers end
+  r0.w = saturate(r2.w * 0.5 + 0.5);
+  r2.w = saturate(r2.w);
+  r1.x = saturate(dot(g_view[2].xyz, r0.xyz));
+  r0.x = dot(r0.xyz, g_light_chara_dir.xyz);
+  r0.x = 1 + r0.x;
+  r0.x = r0.x * r0.x;
+  r0.x = min(1, r0.x);
+  r1.x = pow(r1.x, 1/2.5f);
+  r1.y = r1.x * r0.w;
+  r0.yz = g_light_face_diff.xy * r1.xy;
+  o5.w = r0.y + r0.z;
+  o5.xyz = float3(0,0,0);
+
+  // Subsurface scattering calculations idk
+  r0.y = r2.w * r2.w;
+  r0.y = r0.y * r0.y + r2.w;
+  r0.x = r0.y * r0.x;
+  o6.w = 0.300000012 * r0.x;
+  o6.xyz = float3(0,0,0);
+
+  return;
+}
