@@ -16,7 +16,6 @@ std::atomic<float> timer_threshold_ms = 2.5f; // 2.5ms
 std::atomic<float> timer_spin_ms = 2.f; // 2ms
 std::atomic<bool> limit_dirty = true;
 std::atomic<LONGLONG> ticks_late = 0;
-std::atomic<uint8_t> dxgi_block_mode = 0;
 
 HANDLE timer = nullptr; // CreateWaitableTimerEx
 

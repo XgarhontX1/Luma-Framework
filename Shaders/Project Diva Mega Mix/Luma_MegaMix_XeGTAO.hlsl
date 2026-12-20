@@ -341,7 +341,7 @@ float XeGTAO_DepthMIPFilter(float depth0, float depth1, float depth2, float dept
 {
     float maxDepth = max(max(depth0, depth1), max(depth2, depth3));
 
-#if VISIBILITY_BITMASK
+#if VISIBILITY_BITMASK == 1
    return maxDepth; // early out
 #else
     const float depthRangeScaleFactor = 0.75; // found empirically :)
@@ -787,7 +787,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
     const float3 pixCenterPos = XeGTAO_ComputeViewspacePosition(normalizedScreenPos, viewspaceZ, consts);
     const float3 viewVec = normalize(-pixCenterPos);
 
-#if !VISIBILITY_BITMASK
+#if VISIBILITY_BITMASK == 0
     // prevents normals that are facing away from the view vector - xeGTAO struggles with extreme cases, but in Vanilla it seems rare so it's disabled by default
     viewspaceNormal = normalize( viewspaceNormal + max( 0, -dot( viewspaceNormal, viewVec ) ) * viewVec );
 #endif
@@ -804,7 +804,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
     const float effectRadius = baseRadius * RADIUS_MULTIPLIER; 
     const float sampleDistributionPower = SAMPLE_DISTRIBUTION_POWER;
 
-#if !VISIBILITY_BITMASK
+#if VISIBILITY_BITMASK == 0
     const float thinOccluderCompensation = THIN_OCCLUDER_COMPENSATION;
     const float falloffRange = EFFECT_FALLOFF_RANGE * effectRadius;
     const float falloffFrom = effectRadius * (1.0 - EFFECT_FALLOFF_RANGE);
@@ -831,7 +831,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
 
         float screenspaceRadius = effectRadius * rcp(pixelDirRBViewspaceSizeAtCenterZ.x);
 
-#if !VISIBILITY_BITMASK
+#if VISIBILITY_BITMASK == 0
         // fade out for small screen radii 
         visibility += saturate((10.0 - screenspaceRadius) / 100.0) * 0.5;
 #endif
@@ -884,7 +884,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
             // line 15 from the paper
             float n = signNorm * XeGTAO_FastACos(cosNorm);
 
-#if VISIBILITY_BITMASK
+#if VISIBILITY_BITMASK == 1
             uint globalOccludedBitfield = 0u;
 #else
             // this is a lower weight target; not using -1 as in the original paper because it is under horizon, so a 'weight' has different meaning based on the normal
@@ -934,7 +934,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
                 float3 sampleDelta0 = samplePos0 - pixCenterPos; // using lpfloat for sampleDelta causes precision issues
                 float3 sampleDelta1 = samplePos1 - pixCenterPos; // using lpfloat for sampleDelta causes precision issues
 
-#if VISIBILITY_BITMASK
+#if VISIBILITY_BITMASK == 1
                 // Reject samples outside of the radius.
                 if (dot(sampleDelta0, sampleDelta0) < effectRadius * effectRadius) {
                     ProcessSample(sampleDelta0, viewVec, n, -1.0, globalOccludedBitfield);
@@ -982,7 +982,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
 #endif
 			}
 
-#if VISIBILITY_BITMASK
+#if VISIBILITY_BITMASK == 1
             visibility += 1.0 - float(countbits(globalOccludedBitfield)) / float(SECTOR_COUNT);
 #else
             #if 1  // I can't figure out the slight overdarkening on high slopes, so I'm adding this fudge - in the training set, 0.05 is close (PSNR 21.34) to disabled (PSNR 21.45)
@@ -1453,8 +1453,13 @@ float4 apply_ps(float4 sv_pos : SV_Position0) : SV_Target0
                     // crazy maths for weights
                     float wDepth = exp2(-abs(highDepth - lowDepth) * depth_weight_factor);
                     float dotN = max(0.0, dot(highNormal, lowNormal));
-                    // float wNormal = pow(dotN, 16.0);
-                    float wNormal = dotN; wNormal *= wNormal; wNormal *= wNormal; // pow(dotN, 4)
+                    #if 0
+                        float wNormal = pow(dotN, 16.0);
+                    #else // pow(dotN, 4)
+                        float wNormal = dotN; 
+                        wNormal *= wNormal;
+                        wNormal *= wNormal;
+                    #endif
                     float wSpatial = exp2(-0.5 * float(x * x + y * y));
 
                     float weight = wDepth * wNormal * wSpatial;

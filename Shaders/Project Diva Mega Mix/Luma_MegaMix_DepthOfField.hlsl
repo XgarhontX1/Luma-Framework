@@ -30,18 +30,18 @@ cbuffer CoolCBDof : register(b5) // fudge CPU-side https://www.desmos.com/calcul
     int2 sizeQuarter;
     float2 sizeQuarterInv;
 
-    float aspectRatioCB;
-    float aspectRatioInvCB;
+    float swapchainAspectRatioCB;
+    float swapchainAspectRatioInvCB;
     float radiusEnd;
     float coverageConfidence; // unused
 }
 
 #include "./Includes/Common.hlsl"
 
-#define COC_MAX 0.65 // vanilla faithful fudge (max kernel can handle @ 4k is about 0.65)
+#define COC_MAX 0.65 // vanilla faithful fudge (max that kernel can handle at 4k is about 0.65)
 #define COC_FUDGE 4.000 * 0.005 // vanilla faithful fudge
 
-#define BLUR_IN_LINEAR 1 // trade flickering for really good bokeh
+#define BLUR_IN_LINEAR 1 // trade flickering (already suppressed by luma weights) for really good bokeh
 
 #define KERNEL_LENGTH 43
 #define KERNEL_LENGTH_1ST_RING 8
@@ -119,8 +119,7 @@ float CalculateBlurFactor(float linearDepth, bool isFarOnly = false, bool isPara
     #if CUSTOM_DOF_CURVEPROFILE == 0
       x = pow(x * 0.16, 1.2);
     #else
-      if (isNear) x *= 0.2; // vanilla is like this too, where thres is harder to reach
-      else x *= 0.3;
+      x *= isNear ? 0.2 : 0.3; // vanilla is like this too, where thres is harder to reach
       x *= x;
     #endif
     // x = pow(x * DVS1, DVS2);
@@ -230,7 +229,7 @@ void BokehSim(float4 v0, float4 v1, out float4 o0, bool is2ndPass)
   float2 pixSizeHalf = sizeHalfInv;
   uint2  pixPosHalf  = (uint2)v0.xy;
   uint2  pixPosMain  = pixPosHalf * 2;
-  float  aspectRatioInv = aspectRatioInvCB;
+  float  aspectRatioInv = swapchainAspectRatioInvCB;
 
   // center
   float4 samp0 = t_halfprev.SampleLevel(s_point, v1.xy, 0); // TODO: point or linear?
@@ -358,7 +357,6 @@ void Upsample(
   float2 pixSizeHalf = sizeHalfInv;
   uint2  pixPosHalf  = (uint2)v0.xy;
   uint2  pixPosMain  = pixPosHalf * 2;
-  float  aspectRatioInv = aspectRatioInvCB;
 
   // center
   float4 cs = t_color.Load(int3(v0.xy, 0));

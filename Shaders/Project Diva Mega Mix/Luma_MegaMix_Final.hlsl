@@ -45,6 +45,20 @@ float4 ResampleBox(float2 uv) {
   // x2 = lerp(x2, x3, 0.5);
   // return lerp(x0, x2, 0.5);
 }
+float4 ResampleBox1x2(float2 uv) {
+  float2 p = g_texel_size.xy;
+  float4 x0 = tex.Sample(sampP, uv).xyzw;
+  float4 x1 = tex.Sample(sampP, uv + float2(0, p.y)).xyzw;
+
+  return (x0 + x1) * 0.5;
+}
+float4 ResampleBox2x1(float2 uv) {
+  float2 p = g_texel_size.xy;
+  float4 x0 = tex.Sample(sampP, uv).xyzw;
+  float4 x1 = tex.Sample(sampP, uv + float2(p.x, 0)).xyzw;
+
+  return (x0 + x1) * 0.5;
+}
 
 // https://en.wikipedia.org/wiki/Mitchell%E2%80%93Netravali_filters
 float MitchellNetravali(float x, float B, float C) // TODO: precompute
@@ -95,7 +109,7 @@ float4 ResampleMitchellNetravali(float2 uv, int steps = 2) {
   [unroll] for (int y = -(steps - 1); y <= steps; y++) {
     [unroll] for (int x = -(steps - 1); x <= steps; x++) {
       // weights at pixel center
-      float wx = MitchellNetravali((x - fraction.x) / scale, B, C); // TODO: precompute
+      float wx = MitchellNetravali((x - fraction.x) / scale, B, C);
       float wy = MitchellNetravali((y - fraction.y) / scale, B, C);
       float w = wx * wy;
 
@@ -133,6 +147,10 @@ void main(
       o0.xyzw = ResampleBox(v1.xy);
     #elif CUSTOM_SSAA_FILTER == 2
       o0.xyzw = ResampleMitchellNetravali(v1.xy);
+    #elif CUSTOM_SSAA_FILTER == 3
+      o0.xyzw = ResampleBox1x2(v1.xy);
+    #elif CUSTOM_SSAA_FILTER == 4
+      o0.xyzw = ResampleBox2x1(v1.xy);
     #endif
   #endif
   o0.w = saturate(o0.w); // unorm
