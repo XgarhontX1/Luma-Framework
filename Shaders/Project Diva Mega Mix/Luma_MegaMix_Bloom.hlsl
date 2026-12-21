@@ -5,6 +5,7 @@ cbuffer CBMegaMixBloom : register(b11)
   float2 src_size;
   float2 inv_src_size;
   float2 axis;
+  float2 blur_scale; 
   float sigma;
 }
 #define SUGMA sigma
@@ -15,6 +16,12 @@ cbuffer Quad : register(b0)
   float4 g_texel_size : packoffset(c1);
   float4 g_color : packoffset(c2);
   float4 g_texture_lod : packoffset(c3);
+}
+
+float GetSigmaAspectFix() // fix for SSAA 1x2, SSAA 2x1, and all in between
+{
+  // float2 blurScale = float2(max(1.0, aspect_scale), max(1.0, rcp(aspect_scale)));
+  return dot(axis, blur_scale);
 }
 
 SamplerState smp : register(s0);
@@ -67,7 +74,7 @@ float3 bloom_downsample_almost_max(float4 pos, float2 texcoord, float sigmaBoost
   float ymax = 0.0;
 
   // loop
-  float sigma1 = 0.44 + sigmaBoost;
+  float sigma1 = (0.44 + sigmaBoost) * GetSigmaAspectFix();
   const float radius = 1;
   [unroll] for (float i = 1.0 - radius; i <= radius; i++)
   {
@@ -117,25 +124,6 @@ float3 bloom_downsample_almost_max(float4 pos, float2 texcoord, float sigmaBoost
   return csum;
 }
 
-// float3 bloom_downsample_all_within(float4 pos, float2 texcoord)
-// {
-//   // texcoord
-//   const float f = dot(frac(texcoord * src_size - 0.5), axis);
-//   const float2 tc = texcoord - f * inv_src_size * axis;
-// 
-//   float3 b0 = tex.SampleLevel(smp, tc, 0.0).rgb;
-//   float3 b1 = tex.SampleLevel(smp, tc + inv_src_size * axis, 0.0).rgb;
-//   // float3 csum = (b0 + b1) * 0.5; // box avg
-//   // float3 csum = max(b0, b1); // per channel max
-// 
-//   float3 b2 = tex.SampleLevel(smp, tc + 2.0 * inv_src_size * axis, 0.0).rgb;
-//   float3 b3 = tex.SampleLevel(smp, tc - 1.0 * inv_src_size * axis, 0.0).rgb;
-// 
-//   float3 csum = (b0 + b1 + b2 + b3) * 0.25; // box avg 4
-// 
-//   return csum;
-// }
-
 float3 bloom_downsample_guassian(float4 pos, float2 texcoord, float sigmaBoost = 0, bool isMax0 = false)
 {
   // texcoord
@@ -145,9 +133,9 @@ float3 bloom_downsample_guassian(float4 pos, float2 texcoord, float sigmaBoost =
   // accumulators
   float3 csum = 0.0;
   float wsum = 0.0;
-  float sigma1 = SUGMA + sigmaBoost;
 
   // loop
+  float sigma1 = (SUGMA + sigmaBoost) * GetSigmaAspectFix();
   const float radius = ceil(sigma1 * 3.0);
   for (float i = 1.0 - radius; i <= radius; i++)
   {
@@ -166,9 +154,7 @@ float3 bloom_downsample_guassian(float4 pos, float2 texcoord, float sigmaBoost =
 
 float4 bloom_downsample_and_prefilter(float4 pos, float2 texcoord, bool isPrefilter, bool isMax0 = false)
 {
-  // float3 csum = bloom_downsample_all_within(pos, texcoord);
   float3 csum = bloom_downsample_almost_max(pos, texcoord, 0, isMax0);
-  // float3 csum = bloom_downsample_guassian(pos, texcoord, 4);
 
   if (isPrefilter)
   {
