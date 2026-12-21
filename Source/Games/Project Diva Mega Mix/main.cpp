@@ -6626,7 +6626,10 @@ namespace Bloom
       {
          float2 src_size;
          float2 inv_src_size;
+
          float2 axis;
+         float2 blur_scale;
+
          float sigma;
       };
       ComPtr<ID3D11Buffer> bloom_cb;
@@ -6708,7 +6711,8 @@ namespace Bloom
 
             // wait until shader
             if (ps != 0x68722F15) break;
-            
+            if (!RenderTracker::res_main_ui) break; // required for downsample
+
             // SRV0 orig_full_srv
             native_device_context->PSGetShaderResources(0, 1, Resources::orig_full_srv.put());
             
@@ -6889,14 +6893,14 @@ namespace Bloom
                   LogMessage(3, "Bloom: created constant buffer");
                }
             
-               CBLumaBloomData cb_data;
+               Shaders::CBMegaMixBloom cb_data;
             
                auto update_constant_buffer = [&]()
                {
                   D3D11_MAPPED_SUBRESOURCE mapped_subresource;
                   auto hr = native_device_context->Map(Shaders::bloom_cb.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped_subresource);
                   ASSERT_MSG(SUCCEEDED(hr), "Bloom hr bloom_cb map");
-                  std::memcpy(mapped_subresource.pData, &cb_data, sizeof(CBLumaBloomData));
+                  std::memcpy(mapped_subresource.pData, &cb_data, sizeof(Shaders::CBMegaMixBloom));
                   native_device_context->Unmap(Shaders::bloom_cb.get(), 0);
                };
             
@@ -6912,6 +6916,9 @@ namespace Bloom
                cb_data.src_size = float2(scene_width, scene_height);
                cb_data.inv_src_size = float2(1.0f / cb_data.src_size.x, 1.0f / cb_data.src_size.y);
                cb_data.axis = float2(1.0f, 0.0f);
+               float2 ui_size_f = float2(RenderTracker::res_main_ui_size.x, RenderTracker::res_main_ui_size.y);
+               float aspect_scale = (cb_data.src_size.x / cb_data.src_size.y) / (ui_size_f.x / ui_size_f.y);
+               cb_data.blur_scale = float2(max(1.0f, aspect_scale), max(1.0f, 1.0f/aspect_scale));
                cb_data.sigma = sigma;
                update_constant_buffer();
                
@@ -7644,7 +7651,7 @@ namespace DepthOfField
       bool Create(ID3D11Device* native_device)
       {
          [[likely]] if (size.x != 0) return true;
-         if (RenderTracker::res_main_color_size.x == 0 || RenderTracker::res_main_color_size.y == 0) return false;
+         if (!RenderTracker::res_main_ui) return false;
 
          size.x = RenderTracker::res_main_color_size.x;
          size.y = RenderTracker::res_main_color_size.y;
@@ -7714,8 +7721,9 @@ namespace DepthOfField
 
             //cb_data.aspectRatio = static_cast<float>(size.x) / static_cast<float>(size.y);
             //cb_data.aspectRatioInv = static_cast<float>(size.y) / static_cast<float>(size.x);
-            cb_data.swapchainAspectRatio = cb_luma_global_settings.SwapchainSize.x / cb_luma_global_settings.SwapchainSize.y; // TODO: this assumes swapchain = render
-            cb_data.swapchainAspectRatioInv = cb_luma_global_settings.SwapchainSize.y / cb_luma_global_settings.SwapchainSize.x;
+            float2 ui_size_f = float2(RenderTracker::res_main_ui_size.x, RenderTracker::res_main_ui_size.y);
+            cb_data.swapchainAspectRatio = ui_size_f.x / ui_size_f.y;
+            cb_data.swapchainAspectRatioInv = ui_size_f.y / ui_size_f.x;
 
             cb_data.sizeHalf.x = size_half.x;
             cb_data.sizeHalf.y = size_half.y;
@@ -8031,6 +8039,7 @@ namespace PS4Blur
 
    void HardReset()
    {
+      accum_state = 0;
       Resources::Reset();
    }
 }
@@ -10876,7 +10885,7 @@ namespace ExactResolution
             if (inner_res_mul.y < 0) inner_res_mul.y = 0.f;
             is_inner_changed = true;
          }
-         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Slider to quickly set values above via per-axis multiplier.");
+         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Per-axis multiplier.");
 
          if (ImGui::Button("Reset"))
          {
@@ -12207,8 +12216,8 @@ public:
          if (ImGui::Button("Extreme (SSAA 1x2)")) UserPresets::Quality::ApplySSAAHigh(0); ImGui::SameLine();
          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Like Extreme, but some FXs use variants better fit for Super Sampling.\n(2 samples per-pixel along vertical axis.)");
 
-         if (ImGui::Button("Extreme (SSAA 2x1)")) UserPresets::Quality::ApplySSAAHigh(1); ImGui::SameLine();
-         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Like Extreme, but some FXs use variants better fit for Super Sampling.\n(2 samples per-pixel along horizontal axis.)");
+         //if (ImGui::Button("Extreme (SSAA 2x1)")) UserPresets::Quality::ApplySSAAHigh(1); ImGui::SameLine();
+         //if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Like Extreme, but some FXs use variants better fit for Super Sampling.\n(2 samples per-pixel along horizontal axis.)");
 
          ImGui::PushStyleColor(ImGuiCol_Button, Color_ButtonAltTeal());
          if (ImGui::Button("Extreme (SSAA 2x2)")) UserPresets::Quality::ApplySSAAHigh(2); /*ImGui::SameLine();*/
@@ -12381,10 +12390,10 @@ public:
          
          if (ImGui::SliderFloat("Final Power", &cb_luma_global_settings.GameSettings.XeGTAOFinalPower, 0.f, 2.f))
             UserConfigSet("XeGTAOFinalPower", cb_luma_global_settings.GameSettings.XeGTAOFinalPower);
-         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Final power of the AO effect, after sample accumulation.\n\n(Increasing this will reveal noise, so you will probably need to increase quality.)");
+         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Final power of the AO effect, after sample accumulation.\n(Increasing this will reveal noise, so you will probably need to increase quality.)");
          DrawResetButton(cb_luma_global_settings.GameSettings.XeGTAOFinalPower, default_luma_global_game_settings.XeGTAOFinalPower, "XeGTAOFinalPower");
          
-         ShaderDefineInfo::UIDropDown(ShaderDefineInfo::XEGTAO_SLICECOUNT, "Slice Count", { "(3) Easy", "(6) Normal", "(8) Hard (Worth for 4K?)", "(12) Extreme", "(16) Extra Extreme", "(24) Uhhh", "(32) ..." }, "More samples = less noise.\n\n(Perhaps more denoise passes can achieve similar results?)");
+         ShaderDefineInfo::UIDropDown(ShaderDefineInfo::XEGTAO_SLICECOUNT, "Slice Count", { "(3) Easy", "(6) Normal", "(8) Hard (Worth for 4K?)", "(12) Extreme", "(16) Extra Extreme", "(24) Uhhh", "(32) ..." }, "More samples = less noise.\n(Perhaps more denoise passes can achieve similar results?)");
          if (UserSettingsMisc::imgui_show_advanced) ShaderDefineInfo::UIDropDown(ShaderDefineInfo::XEGTAO_STEPSPERSLICE, "Steps Per Slice", { "(3) Normal", "(4) Hard" }, "Within a slice, how many search steps.\nIncrease to have more darkening for harder to reach small crevices, but at a great cost to performance.");
 
          if (UserSettingsMisc::imgui_show_advanced) ShaderDefineInfo::UIDropDown(ShaderDefineInfo::XEGTAO_NORMALSMOOTH_QUALITY, "Smooth Normals", { "Very Low", "Low"/*, "Normal"*/ }, "Surface normal map doesn't exist natively. Instead it's generated from depth.\nSmoothing is required to mask low poly models.");
@@ -12777,7 +12786,7 @@ public:
          || ShaderDefineInfo::Get(ShaderDefineInfo::CUSTOM_MSAA) > 0)
          )
       {
-         DrawColoredSubHeader("Screen Space: Post hoc blurring of edges that should be smooth.");
+         DrawColoredSubHeader("Post Hoc: Detect & blur edges of final color by comparing neighboring pixels.");
          
          auto curr = static_cast<int>(AntiAliasing::enabled);
          if (ImGui::Combo("Mode", &curr, "(Balanced) MLAA\0Disallow\0(Strong) DLAA (Recommended for SSAA)\0(Confident) SMAA (Recommended for Native)\0"))
