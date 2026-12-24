@@ -567,7 +567,7 @@ namespace MemoryHack
    union RenderTextureLite
    {
       FIELD(TextureLite*, m_txhd_color0, 8 );
-      //FIELD(TextureLite*, m_txhd_color1, 16); // TODO: flipflop
+      //FIELD(TextureLite*, m_txhd_color1, 16); // TODO: flipflop?
       //FIELD(TextureLite*, m_txhd_color2, 24); // TODO: unused?
       //FIELD(TextureLite*, m_txhd_color3, 32);
       FIELD(TextureLite*, m_txhd_depth,  40);
@@ -5585,7 +5585,7 @@ namespace XeGTAO // partial
          //////////////////////
          // failed: still not found
          if (!RenderTracker::res_main_color) return false;
-         if (!RenderTracker::res_main_depth) return false;
+         //if (!RenderTracker::res_main_depth) return false;
          
          /////////////////////////////////////////////
          // Stage 2: Main draw for color, depth, cb //

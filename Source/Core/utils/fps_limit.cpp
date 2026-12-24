@@ -70,7 +70,6 @@ void PrePresent()
       }
       ticks_freq = value.QuadPart;
 
-
       timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
       if (!timer)
       {
@@ -87,9 +86,7 @@ void PrePresent()
 
       ticks_threshold = static_cast<LONGLONG>(static_cast<double>(ticks_freq) * static_cast<double>(timer_threshold_ms.load(std::memory_order_relaxed) / 1000.0));
       ticks_spin = static_cast<LONGLONG>(static_cast<double>(ticks_freq) * static_cast<double>(timer_spin_ms.load(std::memory_order_relaxed) / 1000.0));
-
-      if (fps > 0.0f) ticks_period = static_cast<LONGLONG>(static_cast<double>(ticks_freq) / static_cast<double>(fps));
-
+      ticks_period = static_cast<LONGLONG>(static_cast<double>(ticks_freq) / static_cast<double>(fps));
       tick_deadline = now;
 
       Luma::Utils::Log::Info("Limiter: FPS {}, ticks_threshold {}, ticks_spin {}, ticks_period {}, ticks_freq {}", fps, ticks_threshold, ticks_spin, ticks_period, ticks_freq);
