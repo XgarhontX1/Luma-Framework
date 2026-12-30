@@ -2101,6 +2101,7 @@ namespace ShaderDefineInfo
    constexpr uint32_t XEGTAO_UPSAMPLE                   = char_ptr_crc32("XEGTAO_UPSAMPLE");
    constexpr uint32_t XEGTAO_THREADS_AO                 = char_ptr_crc32("XEGTAO_THREADS_AO");
    constexpr uint32_t XEGTAO_VB                         = char_ptr_crc32("XEGTAO_VB");
+   constexpr uint32_t XEGTAO_VCS                        = char_ptr_crc32("XEGTAO_VCS");
    constexpr uint32_t XEGTAO_EDGEHQNORMALS              = char_ptr_crc32("XEGTAO_EDGEHQNORMALS");
    constexpr uint32_t CUSTOM_PS4BLUR                    = char_ptr_crc32("CUSTOM_PS4BLUR");
    constexpr uint32_t CUSTOM_HDRTONEMAPONSDR            = char_ptr_crc32("CUSTOM_HDRTONEMAPONSDR");
@@ -2157,6 +2158,7 @@ namespace ShaderDefineInfo
          {"XEGTAO_UPSAMPLE", '1', true, false, "XeGTAO Joint Bilateral Upsample.", 1},
          {"XEGTAO_THREADS_AO", '1', true, false, "XeGTAO compute shader thread groups.", 1},
          {"XEGTAO_VB", '1', true, false, "XeGTAO Visibility Bitmask", 1},
+         {"XEGTAO_VCS", '1', true, false, "XeGTAO View Centered Slices", 1},
          {"XEGTAO_EDGEHQNORMALS", '1', true, false, "XeGTAO Edge HQ Normals", 1},
          {"CUSTOM_SEPARABLEUI", '0', true, false, "UI draws to a separate tex.", 1},
          {"CUSTOM_TESTBGSPRITES", '0', true, false, "Test BG Sprites layering.", 2},
@@ -12403,6 +12405,8 @@ public:
          if (UserSettingsMisc::imgui_show_advanced) ShaderDefineInfo::UIToggleCheckmark(ShaderDefineInfo::XEGTAO_EDGEHQNORMALS, "Edge HQ Normals", "For edges, recalculate higher quality normals to reduce artifacts from smoothing prior.");
 
          if (UserSettingsMisc::imgui_show_advanced) ShaderDefineInfo::UIToggleCheckmark(ShaderDefineInfo::XEGTAO_VB, "Visibility Bitmask", "Upgrade occlusion raymarch angle results with a bitmask to better track visibility into crevices, reducing artifacts like halos.");
+
+         if (UserSettingsMisc::imgui_show_advanced) ShaderDefineInfo::UIToggleCheckmark(ShaderDefineInfo::XEGTAO_VCS, "View Centered Slices", "Upgrade slice directions, spreading evenly around view vector.");
 
          ImGui::NewLine();
          DrawColoredSubHeader("Noise & Rate");

@@ -13,10 +13,14 @@
 // Defines //
 /////////////
 #if XEGTAO_VB == 1
-    #define VISIBILITY_BITMASK 1 // garamond13 hype
+    #define VISIBILITY_BITMASK 1
 #endif
 #define SECTOR_COUNT 32u
 #define THICKNESS 0.2
+
+#if XEGTAO_VCS == 1
+    #define VIEW_CENTERED_SLICES 1
+#endif
 
 #if XEGTAO_SLICECOUNT == 0
     #define SLICE_COUNT 3.0
@@ -674,6 +678,7 @@ float XeGTAO_FastACos(float inX)
 	return inX >= 0 ? res : XE_GTAO_PI - res;
 }
 
+// VB
 uint UpdateSectors(float minHorizon, float maxHorizon, uint globalOccludedBitfield)
 {
     uint startHorizonInt = minHorizon * float(SECTOR_COUNT);
@@ -682,7 +687,6 @@ uint UpdateSectors(float minHorizon, float maxHorizon, uint globalOccludedBitfie
     uint currentOccludedBitfield = angleHorizonBitfield << startHorizonInt;
     return globalOccludedBitfield | currentOccludedBitfield;
 }
-
 void ProcessSample(float3 deltaPos, float3 V, float N, float samplingDirection, inout uint globalOccludedBitfield)
 {
     float2 frontBackHorizon;
@@ -699,6 +703,21 @@ void ProcessSample(float3 deltaPos, float3 V, float N, float samplingDirection, 
     frontBackHorizon = samplingDirection >= 0.0 ? frontBackHorizon.yx : frontBackHorizon.xy;
 
     globalOccludedBitfield = UpdateSectors(frontBackHorizon.x, frontBackHorizon.y, globalOccludedBitfield);
+}
+
+// VCS
+// #include "../Includes/XeGTAO_ViewCenteredSlices.hlsl"
+float3 XeGTAO_ViewCenteredSliceDirection(float3 viewVec, float cosAngle, float sinAngle)
+{
+   const float k = rcp(1.0 - viewVec.z);
+   const float xy = -viewVec.x * viewVec.y * k;
+   const float3 axisX = float3(1.0 - viewVec.x * viewVec.x * k, xy, viewVec.x);
+   const float3 axisY = float3(xy, 1.0 - viewVec.y * viewVec.y * k, viewVec.y);
+   return axisX * cosAngle + axisY * sinAngle;
+}
+float2 XeGTAO_ProjectSlice(float3 sliceDir, float3 pixCenterPos, float2 viewMulPixelSize)
+{
+   return normalize((sliceDir.xy * pixCenterPos.z - pixCenterPos.xy * sliceDir.z) / viewMulPixelSize);
 }
 
 void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants consts)
@@ -846,7 +865,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
             float phi = sliceK * XE_GTAO_PI;
             float cosPhi = cos(phi);
             float sinPhi = sin(phi);
-#if XE_GTAO_VIEW_CENTERED_SLICES
+#if VIEW_CENTERED_SLICES > 0
             const float3 orthoDirectionVec = XeGTAO_ViewCenteredSliceDirection(viewVec, cosPhi, sinPhi);
             float2 omega = XeGTAO_ProjectSlice(orthoDirectionVec, pixCenterPos, consts.NDCToViewMul_x_PixelSize);
 #else
@@ -856,7 +875,7 @@ void XeGTAO_MainPassCS(uint2 pixCoord, float2 localNoise, const GTAOConstants co
             // convert to screen units (pixels) for later use
             omega *= screenspaceRadius;
 
-#if !XE_GTAO_VIEW_CENTERED_SLICES
+#if VIEW_CENTERED_SLICES == 0
             // line 8 from the paper
             const float3 directionVec = float3(cosPhi, sinPhi, 0.0);
 
